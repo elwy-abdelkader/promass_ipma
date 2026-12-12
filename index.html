@@ -87,6 +87,13 @@ label.chk input{width:18px;height:18px;accent-color:var(--acc)}
       <textarea id="paste" placeholder="1234.5678  45210&#10;1234.5728  46890&#10;…"></textarea></label>
     <div class="btns"><button class="btn" id="usePaste">Use pasted data</button><button class="btn" id="ex1">Example: 25 kDa, resolved</button><button class="btn" id="ex2">Example: 148 kDa, native</button></div>
     <p class="note" id="dataInfo">No spectrum loaded.</p>
+    <details><summary class="note" style="cursor:pointer"><b>Batch:</b> analyse many .raw files at once</summary><div style="display:grid;gap:8px;margin-top:8px">
+      <label>Select .raw files<input type="file" id="batchFiles" multiple accept=".raw,.RAW"></label>
+      <label>…or a whole folder<input type="file" id="batchDir" webkitdirectory></label>
+      <label>RT window<select id="batchRT"><option value="auto">Auto per file (TIC apex, half height)</option><option value="fixed">Same window for all (RT from/to in the chromatogram panel)</option></select></label>
+      <div class="btns"><button class="btn pri" id="batchRun" type="button" disabled>Run batch</button><button class="btn" id="batchStop" type="button" disabled>Stop</button></div>
+      <p class="note" id="batchInfo">Uses the current pre-processing, deconvolution, peak, sequence and modification settings for every file.</p>
+    </div></details>
     <details><summary class="note" style="cursor:pointer">About .raw support</summary>
       <p class="note">.raw files are read directly in your browser by an independent decoder (a JavaScript port of the open-source OpenTFRaw reader); no Thermo software or library is involved and nothing is uploaded. Supported: RAW format versions 64 and 66 (Q Exactive, Exploris, Orbitrap Fusion/Lumos/Eclipse/Ascend era), profile-mode MS1. Each scan is converted to m/z with its own stored calibration before averaging. A text spectrum exported from Qual Browser (right-click → Export &gt; Clipboard (Exact Mass)) also works.</p></details>
   </div></details>
@@ -121,6 +128,10 @@ label.chk input{width:18px;height:18px;accent-color:var(--acc)}
     <div class="row"><label>Figure style<select id="figStyle"><option value="journal">Journal (filled, L-axes)</option><option value="interactive">Interactive (line, grid)</option></select></label>
       <label>Peak labels<select id="figLabel"><option value="avg">Average mass</option><option value="apex">Apex mass</option><option value="none">None</option></select></label></div>
     <label class="chk"><input type="checkbox" id="showFit" checked> Show model fit on the m/z spectrum</label>
+    <label class="chk"><input type="checkbox" id="monoOn"> Monoisotopic mass (fit isotope pattern to resolved charge states)</label>
+    <div class="row"><label>Analyser<select id="monoAn"><option value="orbitrap">Orbitrap (FWHM ∝ (m/z)^1.5)</option><option value="tof">TOF (constant R)</option></select></label>
+      <label>Mono tolerance (ppm)<input type="number" id="monoTol" value="10" min="0.5" step="1"></label></div>
+    <label>Comparison with pinned reference<select id="cmpMode"><option value="mirror">Mirror (reference below)</option><option value="overlay">Overlay</option></select></label>
   </div></details>
 
   <details class="box"><summary>5 · Modifications</summary><div>
@@ -137,7 +148,8 @@ label.chk input{width:18px;height:18px;accent-color:var(--acc)}
   </div></details>
 
   <div class="run">
-    <div class="btns"><button class="btn pri" id="runBtn" disabled>Run deconvolution</button><button class="btn" id="stopBtn" disabled>Stop</button><button class="btn" id="saveP">Parameters JSON</button></div>
+    <div class="btns"><button class="btn pri" id="runBtn" disabled>Run deconvolution</button><button class="btn" id="stopBtn" disabled>Stop</button></div>
+    <div class="btns"><button class="btn" id="sessSave" type="button">Save session</button><button class="btn" id="sessLoadBtn" type="button">Load session</button><button class="btn" id="reportBtn" type="button">Report</button><button class="btn" id="saveP" type="button">Parameters JSON</button><input type="file" id="sessLoad" accept=".json,application/json" hidden></div>
     <div class="bar"><i id="prog"></i></div>
     <p class="note" id="status">Load a spectrum to begin.</p>
   </div>
@@ -164,6 +176,14 @@ td.f{color:var(--warn);text-align:left;white-space:normal;min-width:12em}
 td.a{text-align:left;white-space:normal;min-width:18em;font-size:13px}
 #spBody td:nth-child(2),#spPanel th:nth-child(2){text-align:left;white-space:normal;min-width:16em}
 tr.main td{background:var(--mist);font-weight:600}
+.comp{display:grid;gap:14px}
+.comp h3{font-size:14px;margin:0 0 6px}
+.bar2{display:grid;grid-template-columns:minmax(0,14em) minmax(0,1fr) 4.5em;gap:8px;align-items:center;font-size:13px;margin:3px 0}
+.bar2 .t{height:12px;background:var(--line);border-radius:3px;overflow:hidden}.bar2 .t i{display:block;height:100%;background:var(--acc)}
+.bar2 .v{text-align:right;font-variant-numeric:tabular-nums}
+#batchBody td:first-child,#batchBody td:nth-child(8),#batchBody td:nth-child(9){text-align:left;white-space:normal}
+#batchBody tr{cursor:pointer}
+tr.out td{color:var(--mut);text-decoration:line-through}
 tr.sel td{background:var(--mist)}
 tbody tr{cursor:pointer}
 .rtrow{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-top:6px}
@@ -195,7 +215,7 @@ tbody tr{cursor:pointer}
 
   <section class="panel">
     <div class="ph"><h2>Zero-charge mass spectrum</h2>
-      <div class="tools" data-plot="mass"><button class="btn" data-a="in">＋</button><button class="btn" data-a="out">－</button><button class="btn" data-a="reset">Reset</button><button class="btn" data-a="y2">Y×2</button><button class="btn" data-a="y5">Y÷2</button><button class="btn" data-a="svg">SVG</button><button class="btn" data-a="png">PNG</button><button class="btn" data-a="csv">CSV</button></div></div>
+      <div class="tools" data-plot="mass"><button class="btn" data-a="pin" title="Keep this spectrum as the comparison reference">Pin as reference</button><button class="btn" data-a="unpin" hidden>Clear reference</button><button class="btn" data-a="in">＋</button><button class="btn" data-a="out">－</button><button class="btn" data-a="reset">Reset</button><button class="btn" data-a="y2">Y×2</button><button class="btn" data-a="y5">Y÷2</button><button class="btn" data-a="svg">SVG</button><button class="btn" data-a="png">PNG</button><button class="btn" data-a="csv">CSV</button></div></div>
     <svg class="plot" id="massPlot" aria-label="Deconvolved mass spectrum"></svg>
     <p class="hint">Click a peak to select it. Shaded band = centroid window (not exported). Exported SVG/PNG use the figure style chosen in section 4.</p>
   </section>
@@ -204,13 +224,37 @@ tbody tr{cursor:pointer}
     <div class="ph"><h2>Expected species (from sequence)</h2>
       <div class="tools"><button class="btn" id="spCsv">CSV</button><button class="btn" id="spAll">Show all</button></div></div>
     <p class="hint" id="spInfo"></p>
-    <div class="scroll"><table><thead><tr><th>#</th><th>Species</th><th>Average mass (Da)</th><th>Δ vs expected (Da)</th><th>Length (aa)</th></tr></thead><tbody id="spBody"></tbody></table></div>
+    <div class="scroll"><table><thead><tr><th>#</th><th>Species</th><th>Average mass (Da)</th><th>Monoisotopic (Da)</th><th>Δ vs expected (Da)</th><th>Length (aa)</th></tr></thead><tbody id="spBody"></tbody></table></div>
   </section>
 
   <section class="panel">
     <div class="ph"><h2>Peaks</h2>
       <div class="tools"><button class="btn" id="pkCsv">CSV</button><button class="btn" id="pkCopy">Copy table</button></div></div>
-    <div class="scroll"><table><thead><tr><th>#</th><th>Average mass (Da)</th><th>Apex (Da)</th><th>Δ theo (Da)</th><th>Δ (ppm)</th><th>Height %</th><th>Area %</th><th>FWHM (Da)</th><th>Charges</th><th>Δ expected (Da)</th><th>Possible assignment (error, Da)</th><th>Note</th></tr></thead><tbody id="pkBody"><tr><td colspan="12" style="text-align:left;color:var(--mut)">No results yet.</td></tr></tbody></table></div>
+    <div class="scroll"><table><thead><tr><th>#</th><th>Average mass (Da)</th><th>± SD (n z)</th><th>Mono (Da) ± SD</th><th>Apex (Da)</th><th>Δ theo (Da)</th><th>Δ (ppm)</th><th>Height %</th><th>Area %</th><th>FWHM (Da)</th><th>Charges</th><th>Δ expected (Da)</th><th>Possible assignment (error, Da)</th><th>Note</th></tr></thead><tbody id="pkBody"><tr><td colspan="14" style="text-align:left;color:var(--mut)">No results yet.</td></tr></tbody></table></div>
+  </section>
+
+  <section class="panel" id="zPanel" hidden>
+    <div class="ph"><h2 id="zTitle">Charge-state masses</h2><div class="tools"><button class="btn" id="zCsv">CSV</button></div></div>
+    <p class="hint" id="zInfo"></p>
+    <div class="scroll"><table><thead><tr><th>z</th><th>m/z centroid</th><th>Mass (Da)</th><th>Δ mean (Da)</th><th>Rel. intensity</th><th>Mono fit (Da)</th><th>Used</th></tr></thead><tbody id="zBody"></tbody></table></div>
+  </section>
+
+  <section class="panel" id="compPanel" hidden>
+    <div class="ph"><h2>Composition (from peak areas)</h2><div class="tools"><button class="btn" id="compCsv">CSV</button></div></div>
+    <div id="compBody" class="comp"></div>
+    <p class="hint">Relative amounts assume all species ionise and are detected equally; treat as semi-quantitative. Unassigned = peaks with no species match within tolerance.</p>
+  </section>
+
+  <section class="panel" id="cmpPanel" hidden>
+    <div class="ph"><h2>Comparison with reference</h2><div class="tools"><button class="btn" id="cmpCsv">CSV</button></div></div>
+    <p class="hint" id="cmpInfo"></p>
+    <div class="scroll"><table><thead><tr><th>Current (Da)</th><th>Reference (Da)</th><th>Δ mass (Da)</th><th>Current area %</th><th>Reference area %</th><th>Change (points)</th></tr></thead><tbody id="cmpBody"></tbody></table></div>
+  </section>
+
+  <section class="panel" id="batchPanel" hidden>
+    <div class="ph"><h2>Batch results</h2><div class="tools"><button class="btn" id="batchCsv">Summary CSV</button><button class="btn" id="batchZip">All results (ZIP)</button></div></div>
+    <p class="hint" id="batchHint">Click a row to open that file in the main view.</p>
+    <div class="scroll"><table><thead><tr><th>File</th><th>RT (min)</th><th>Scans</th><th>Main mass (Da)</th><th>± SD</th><th>Mono (Da)</th><th>Δ expected</th><th>Top assignment</th><th>Composition</th><th>R²</th><th>Peaks</th></tr></thead><tbody id="batchBody"></tbody></table></div>
   </section>
 
   <section class="panel">
@@ -726,8 +770,8 @@ function assignMods(peaks, refMass, mods, o) {
   const cand = [];
   const m = mods.length;
   for (let i = 0; i < m; i++) for (let k = 1; k <= maxMult; k++) { cand.push({ ids: Array(k).fill(i), d: mods[i].d * k }); if (o.allowLoss) cand.push({ ids: Array(k).fill(i), d: -mods[i].d * k, loss: true }); }
-  if (depth >= 2) for (let i = 0; i < m; i++) for (let j = i + 1; j < m; j++) cand.push({ ids: [i, j], d: mods[i].d + mods[j].d });
-  if (depth >= 3) for (let i = 0; i < m; i++) for (let j = i + 1; j < m; j++) for (let k = j + 1; k < m; k++) cand.push({ ids: [i, j, k], d: mods[i].d + mods[j].d + mods[k].d });
+  if (depth >= 2) for (let i = 0; i < m; i++) for (let j = i + 1; j < m; j++) { const d = mods[i].d + mods[j].d; if (Math.abs(d) >= 0.5) cand.push({ ids: [i, j], d }); }
+  if (depth >= 3) for (let i = 0; i < m; i++) for (let j = i + 1; j < m; j++) for (let k = j + 1; k < m; k++) { const d = mods[i].d + mods[j].d + mods[k].d; if (Math.abs(d) >= 0.5) cand.push({ ids: [i, j, k], d }); }
   const label = ids => { const cnt = new Map(); for (const i of ids) cnt.set(i, (cnt.get(i) || 0) + 1); return [...cnt].map(([i, c]) => (c > 1 ? c + '× ' : '') + mods[i].n).join(' + '); };
   const shortLabel = (ids, sgn) => { const cnt = new Map(); for (const i of ids) cnt.set(i, (cnt.get(i) || 0) + 1); return [...cnt].map(([i, c]) => { const md = mods[i], bare = md.s || md.n.replace(/\s*\(.*$/, ''); const sign = md.d * sgn < 0 ? '−' : '+'; return (md.ns && sgn > 0 ? '' : sign) + (c > 1 ? c + '×' : '') + bare; }).join(' '); };
   return peaks.map(q => {
@@ -751,6 +795,153 @@ function parseCustomMods(text) {
   return out;
 }
 if (typeof module !== 'undefined') Object.assign(module.exports, { MODS, assignMods, parseCustomMods });
+
+// ===== Chemistry: elements, formulas, SMILES → formula, isotope patterns =====
+// Isotope masses and abundances: IUPAC/NIST representative values.
+const ELEM = {
+  H: [[1.00782503207, 0.999885], [2.0141017778, 0.000115]],
+  C: [[12, 0.9893], [13.0033548378, 0.0107]],
+  N: [[14.0030740048, 0.99636], [15.0001088982, 0.00364]],
+  O: [[15.99491461956, 0.99757], [16.99913170, 0.00038], [17.9991610, 0.00205]],
+  S: [[31.97207100, 0.9499], [32.97145876, 0.0075], [33.96786690, 0.0425], [35.96708076, 0.0001]],
+  P: [[30.97376163, 1]], F: [[18.99840322, 1]], I: [[126.904473, 1]],
+  Cl: [[34.96885268, 0.7576], [36.96590259, 0.2424]],
+  Br: [[78.9183371, 0.5069], [80.9162906, 0.4931]],
+  Se: [[73.9224764, 0.0089], [75.9192136, 0.0937], [76.9199140, 0.0763], [77.9173091, 0.2377], [79.9165213, 0.4961], [81.9166994, 0.0873]],
+  B: [[10.0129370, 0.199], [11.0093054, 0.801]],
+  Si: [[27.9769265325, 0.92223], [28.976494700, 0.04685], [29.97377017, 0.03092]],
+  Na: [[22.9897692809, 1]],
+  K: [[38.96370668, 0.932581], [39.96399848, 0.000117], [40.96182576, 0.067302]],
+  Ni: [[57.9353429, 0.680769], [59.9307864, 0.262231], [60.9310560, 0.011399], [61.9283451, 0.036345], [63.9279660, 0.009256]],
+  Zn: [[63.9291422, 0.4917], [65.9260334, 0.2773], [66.9271273, 0.0404], [67.9248442, 0.1845], [69.9253193, 0.0061]], // IUPAC 2013
+  Cu: [[62.9295975, 0.6915], [64.9277895, 0.3085]],
+  Ca: [[39.96259098, 0.96941], [41.95861801, 0.00647], [42.9587666, 0.00135], [43.9554818, 0.02086], [45.9536926, 0.00004], [47.952534, 0.00187]],
+  Mg: [[23.985041700, 0.7899], [24.98583692, 0.1000], [25.982592929, 0.1101]],
+  Fe: [[53.9396105, 0.05845], [55.9349375, 0.91754], [56.9353940, 0.02119], [57.9332756, 0.00282]],
+  Co: [[58.9331950, 1]], Mn: [[54.9380451, 1]]
+};
+const MONO = {}, AVG = {};
+for (const [e, iso] of Object.entries(ELEM)) { MONO[e] = iso.reduce((a, b) => b[1] > 0 && (a === null || b[0] < a) ? b[0] : a, null); let s = 0, w = 0; for (const [m, p] of iso) { s += m * p; w += p; } AVG[e] = s / w; }
+// lightest isotope is the monoisotopic one for every element listed except where it's rare (convention: most abundant lightest); keep lightest
+const ELECTRON = 0.00054857990946;
+
+function parseFormula(str) { // "C6H12O6", "C2H-1Na", "H-2"
+  const f = {}; const re = /([A-Z][a-z]?)(-?\d*)/g; let m, any = false;
+  while ((m = re.exec(str))) { if (!m[0]) break; if (!(m[1] in ELEM)) throw new Error('Unknown element ' + m[1]); f[m[1]] = (f[m[1]] || 0) + (m[2] === '' ? 1 : m[2] === '-' ? -1 : +m[2]); any = true; }
+  if (!any) throw new Error('Empty formula'); return f;
+}
+function fAdd(a, b, k = 1) { const o = { ...a }; for (const e in b) { o[e] = (o[e] || 0) + k * b[e]; if (!o[e]) delete o[e]; } return o; }
+function fMono(f) { let m = 0; for (const e in f) m += MONO[e] * f[e]; return m; }
+function fAvg(f) { let m = 0; for (const e in f) m += AVG[e] * f[e]; return m; }
+function fStr(f) { const order = ['C', 'H', 'N', 'O', 'S', 'P', 'Se']; const ks = Object.keys(f).sort((a, b) => { const ia = order.indexOf(a), ib = order.indexOf(b); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b); }); return ks.map(e => e + (f[e] === 1 ? '' : f[e])).join(''); }
+
+// SMILES → molecular formula (organic subset + bracket atoms; implicit H from default valences;
+// aromatic atoms: used valence = Σ non-aromatic bond orders + n(aromatic bonds) + 1)
+function smilesFormula(smi) {
+  const VAL = { B: [3], C: [4], N: [3, 5], O: [2], P: [3, 5], S: [2, 4, 6], F: [1], Cl: [1], Br: [1], I: [1] };
+  const atoms = [], stack = [], ring = {}; let prev = -1, bond = 1, explicit = false, i = 0;
+  const link = (a, b, ord) => { for (const x of [a, b]) { if (ord === 1.5) atoms[x].na++; else atoms[x].s += ord; } };
+  const add = (el, arom, h, br) => {
+    atoms.push({ el, arom, h, br, na: 0, s: 0 }); const id = atoms.length - 1;
+    if (prev >= 0) link(prev, id, explicit ? (bond === 1.5 ? 1.5 : bond) : (arom && atoms[prev].arom ? 1.5 : 1));
+    prev = id; bond = 1; explicit = false;
+  };
+  while (i < smi.length) {
+    const c = smi[i];
+    if (c === '(') { stack.push(prev); i++; continue; }
+    if (c === ')') { prev = stack.pop(); i++; continue; }
+    if (c === '-' || c === '=' || c === '#' || c === ':') { bond = { '-': 1, '=': 2, '#': 3, ':': 1.5 }[c]; explicit = true; i++; continue; }
+    if (c === '/' || c === '\\') { i++; continue; }
+    if (c === '.') { prev = -1; i++; continue; }
+    if (c === '[') {
+      const j = smi.indexOf(']', i), t = smi.slice(i + 1, j); i = j + 1;
+      const m = t.match(/^(\d*)([A-Z][a-z]?|[a-z]{1,2})(@*)(H\d*)?/);
+      if (!m) throw new Error('Bad bracket atom [' + t + ']');
+      let el = m[2], arom = false; if (el[0] === el[0].toLowerCase()) { arom = true; el = el[0].toUpperCase() + el.slice(1); }
+      add(el, arom, m[4] ? (m[4] === 'H' ? 1 : +m[4].slice(1)) : 0, true); continue;
+    }
+    if (/\d/.test(c) || c === '%') {
+      let num; if (c === '%') { num = smi.slice(i + 1, i + 3); i += 3; } else { num = c; i++; }
+      if (ring[num]) { const r = ring[num]; const ord = explicit ? bond : (r.explicit ? r.bond : (atoms[r.a].arom && atoms[prev].arom ? 1.5 : 1)); link(r.a, prev, ord); delete ring[num]; }
+      else ring[num] = { a: prev, bond, explicit };
+      bond = 1; explicit = false; continue;
+    }
+    const two = smi.slice(i, i + 2);
+    if (two === 'Cl' || two === 'Br') { add(two, false, null, false); i += 2; continue; }
+    if ('BCNOPSFI'.includes(c)) { add(c, false, null, false); i++; continue; }
+    if ('bcnops'.includes(c)) { add(c.toUpperCase(), true, null, false); i++; continue; }
+    throw new Error('Unsupported SMILES character "' + c + '"');
+  }
+  const f = {};
+  for (const a of atoms) {
+    f[a.el] = (f[a.el] || 0) + 1;
+    let h = a.h;
+    if (!a.br) {
+      const vals = VAL[a.el] || [0];
+      if (a.arom) { const used = a.s + a.na + 1; h = used <= vals[0] ? vals[0] - used : 0; }
+      else { const used = a.s, v = vals.find(x => x >= used); h = v === undefined ? 0 : v - used; }
+    }
+    if (h) f.H = (f.H || 0) + h;
+  }
+  return f;
+}
+
+// Aggregated isotope distribution (peaks at nominal shifts k with intensity-weighted exact masses)
+function isotopePattern(f, maxPeaks = 200, cut = 1e-9) {
+  let P = [1], M = [0]; // P[k]: probability, M[k]: probability-weighted mass
+  const conv = (A, Am, B, Bm) => { const n = Math.min(A.length + B.length - 1, maxPeaks), P2 = new Float64Array(n), M2 = new Float64Array(n); for (let i = 0; i < A.length; i++) { if (A[i] < cut) continue; for (let j = 0; j < B.length && i + j < n; j++) { const p = A[i] * B[j]; P2[i + j] += p; M2[i + j] += Am[i] * B[j] + Bm[j] * A[i]; } } return [Array.from(P2), Array.from(M2)]; };
+  for (const e in f) {
+    let n = f[e]; if (n < 0) throw new Error('Negative atom count for ' + e); if (!n) continue;
+    const iso = ELEM[e], base = Math.round(iso[0][0]);
+    const len = Math.round(iso[iso.length - 1][0]) - base + 1;
+    let eP = new Array(len).fill(0), eM = new Array(len).fill(0);
+    for (const [m, p] of iso) { const k = Math.round(m) - base; eP[k] += p; eM[k] += p * m; }
+    // power by squaring
+    let rP = [1], rM = [0], bP = eP, bM = eM;
+    while (n > 0) { if (n & 1) [rP, rM] = conv(rP, rM, bP, bM); n >>= 1; if (n) [bP, bM] = conv(bP, bM, bP, bM); }
+    [P, M] = conv(P, M, rP, rM);
+  }
+  const out = []; let tot = 0; for (const p of P) tot += p;
+  for (let k = 0; k < P.length; k++) if (P[k] > 1e-7) out.push({ k, p: P[k] / tot, m: M[k] / P[k] });
+  return out;
+}
+
+// Averagine formula for a given average mass (Senko et al. 1995)
+function averagine(avgMass) {
+  const unit = { C: 4.9384, H: 7.7583, N: 1.3577, O: 1.4773, S: 0.0417 }, uAvg = fAvg(unit), n = avgMass / uAvg;
+  const f = {}; for (const e in unit) f[e] = Math.round(unit[e] * n);
+  f.H += Math.round((avgMass - fAvg(f)) / AVG.H); if (f.H < 0) f.H = 0;
+  return f;
+}
+
+// Residue formulas (residue = amino acid − H2O)
+const RES_F = {
+  G: 'C2H3NO', A: 'C3H5NO', S: 'C3H5NO2', P: 'C5H7NO', V: 'C5H9NO', T: 'C4H7NO2', C: 'C3H5NOS', L: 'C6H11NO', I: 'C6H11NO',
+  N: 'C4H6N2O2', D: 'C4H5NO3', Q: 'C5H8N2O2', K: 'C6H12N2O', E: 'C5H7NO3', M: 'C5H9NOS', H: 'C6H7N3O', F: 'C9H9NO',
+  R: 'C6H12N4O', Y: 'C9H9NO2', W: 'C11H10N2O'
+};
+const RESF = {}; for (const k in RES_F) RESF[k] = parseFormula(RES_F[k]);
+const F_H2O = parseFormula('H2O');
+
+// Modification formulas (delta). Metals bound: element − n·H.
+const MOD_F = {
+  'Na adduct (+Na −H)': 'NaH-1', 'K adduct (+K −H)': 'KH-1', 'NH4 adduct': 'NH3', 'Phosphate adduct (H3PO4)': 'H3PO4', 'Sulfate adduct (H2SO4)': 'H2SO4',
+  'TFA adduct': 'C2HF3O2', 'Acetonitrile adduct': 'C2H3N', 'Oxidation (+O)': 'O', 'Deamidation (N/Q→D/E)': 'H-1N-1O', 'Disulfide bond (−2H)': 'H-2',
+  'Water loss': 'H-2O-1', 'Ammonia loss / succinimide': 'H-3N-1', 'Pyro-Glu from N-term Gln': 'H-3N-1', 'Pyro-Glu from N-term Glu': 'H-2O-1',
+  'Carbamylation (urea)': 'CHNO', 'Formylation': 'CO', 'Carbamidomethyl (IAA)': 'C2H3NO', 'N-ethylmaleimide': 'C6H7NO2', 'β-mercaptoethanol adduct': 'C2H4OS',
+  'DTT adduct': 'C4H8O2S2', 'Nitration': 'H-1NO2', 'N-terminal Met removal': 'C-5H-9N-1O-1S-1', 'Met removal + N-acetylation': 'C-3H-7N-1S-1',
+  'Gluconoylation (His-tag, E. coli)': 'C6H10O6', 'Phosphogluconoylation (His-tag, E. coli)': 'C6H11O9P', 'N-formyl-Met retained': 'CO',
+  'Acetylation': 'C2H2O', 'Methylation': 'CH2', 'Dimethylation': 'C2H4', 'Trimethylation': 'C3H6', 'Phosphorylation': 'HPO3', 'Sulfation': 'SO3',
+  'Hexose (glycation / Hex)': 'C6H10O5', 'HexNAc': 'C8H13NO5', 'NeuAc (sialic acid)': 'C11H17NO8', 'Cysteinylation': 'C3H5NO2S', 'Glutathionylation': 'C10H15N3O6S',
+  'Myristoylation': 'C14H26O', 'Palmitoylation': 'C16H30O', 'Farnesylation': 'C15H24', 'Geranylgeranylation': 'C20H32', 'Lipoylation': 'C8H12OS2',
+  'Biotinylation': 'C10H14N2O2S', 'GlyGly (ubiquitin remnant)': 'C4H6N2O2', 'ADP-ribosylation': 'C15H21N5O13P2', 'Citrullination': 'H-1N-1O', 'C-terminal amidation': 'HNO-1',
+  'Ni²⁺ (−2H)': 'NiH-2', 'Zn²⁺ (−2H)': 'ZnH-2', 'Cu²⁺ (−2H)': 'CuH-2', 'Ca²⁺ (−2H)': 'CaH-2', 'Mg²⁺ (−2H)': 'MgH-2', 'Fe³⁺ (−3H)': 'FeH-3', 'Co²⁺ (−2H)': 'CoH-2', 'Mn²⁺ (−2H)': 'MnH-2'
+};
+function attachModFormulas(mods) { for (const m of mods) { const s = MOD_F[m.n]; if (s) { m.f = parseFormula(s); m.dm = fMono(m.f); m.d = +fAvg(m.f).toFixed(4); } } return mods; }
+// ncAA residue formula from SMILES of the free amino acid (null if unknown)
+function ncaaResidueFormula(name) { const smi = (typeof SMILES_DB !== 'undefined') && SMILES_DB[name]; if (!smi) return null; try { return fAdd(smilesFormula(smi), F_H2O, -1); } catch { return null; } }
+
+if (typeof module !== 'undefined') module.exports = { ncaaResidueFormula, ELEM, MONO, AVG, parseFormula, fAdd, fMono, fAvg, fStr, smilesFormula, isotopePattern, averagine, RESF, F_H2O, MOD_F, attachModFormulas };
 
 // ===== Thermo .raw reader (JavaScript port of the parts of OpenTFRaw needed for profile MS1) =====
 // Supports format versions 64 and 66 (Q Exactive, Exploris, Fusion/Lumos/Eclipse/Ascend era).
@@ -1027,6 +1218,7 @@ function buildSpecies(seq, opt) {
   });
   const out = [];
   const pr = PROTEASES[opt.protease] || null;
+  const stateOf = assign => { const t = assign.find(a => a.k === 'trunc'); if (t) return 'truncated'; const m = assign.filter(a => a.k === 'mis'); return m.length ? 'mis:' + m.map(a => a.a).join('+') : 'incorporated'; };
   function emit(assign) {
     // build chain as array of {m, c} (mass, letter)
     let chain = [], label = [], short = [], dev = 0, truncAt = -1;
@@ -1035,10 +1227,10 @@ function buildSpecies(seq, opt) {
       if (si >= 0) {
         const a = assign[si];
         if (a.k === 'trunc') { truncAt = si; label.push(`truncated at X${si + 1} (residues 1–${i})`); short.push(`trunc@X${si + 1}`); dev += 1; break; }
-        if (a.k === 'mis') { chain.push({ m: RES[a.a], c: a.a }); label.push(`${a.a} at X${si + 1}`); short.push(`${a.a}@X${si + 1}`); dev += 1; continue; }
-        chain.push({ m: opt.ncaa[si].mw - H2O_AVG, c: 'X' }); continue;
+        if (a.k === 'mis') { chain.push({ m: RES[a.a], c: a.a, f: RESF[a.a] }); label.push(`${a.a} at X${si + 1}`); short.push(`${a.a}@X${si + 1}`); dev += 1; continue; }
+        chain.push({ m: opt.ncaa[si].mw - H2O_AVG, c: 'X', f: opt.ncaa[si].f || null }); continue;
       }
-      chain.push({ m: RES[seq[i]], c: seq[i] });
+      chain.push({ m: RES[seq[i]], c: seq[i], f: RESF[seq[i]] });
     }
     if (!chain.length) return;
     const variantsCleave = [{ ch: chain, lab: null, sh: null, d: 0, ntermNative: true }];
@@ -1060,14 +1252,15 @@ function buildSpecies(seq, opt) {
     for (const vc of variantsCleave) {
       const ch = vc.ch, str = ch.map(r => r.c).join('');
       let sum = H2O_AVG; for (const r of ch) sum += r.m;
+      let F = { ...F_H2O }; for (const r of ch) { if (!r.f) { F = null; break; } F = fAdd(F, r.f); }
       const mets = [];
       if (vc.ntermNative && str[0] === 'M') {
         const expRemove = opt.met === 'auto' ? METAP_SMALL.has(str[1]) : (opt.met === 'remove' || opt.met === 'removeAc');
         const expAc = opt.met === 'removeAc';
-        mets.push({ d: 0, lab: null, sh: null, dev: expRemove ? 1 : 0 });
-        mets.push({ d: -MET_RES, lab: '−Met', sh: '−Met', dev: expRemove && !expAc ? 0 : 1 });
-        mets.push({ d: -MET_RES + ACETYL_AVG, lab: '−Met +Ac', sh: '−Met +Ac', dev: expAc ? 0 : 1 });
-      } else mets.push({ d: 0, lab: null, sh: null, dev: 0 });
+        mets.push({ d: 0, df: {}, lab: null, sh: null, dev: expRemove ? 1 : 0, state: 'kept' });
+        mets.push({ d: -MET_RES, df: fAdd({}, RESF.M, -1), lab: '−Met', sh: '−Met', dev: expRemove && !expAc ? 0 : 1, state: 'removed' });
+        mets.push({ d: -MET_RES + ACETYL_AVG, df: fAdd(fAdd({}, RESF.M, -1), { C: 2, H: 2, O: 1 }), lab: '−Met +Ac', sh: '−Met +Ac', dev: expAc ? 0 : 1, state: 'removedAc' });
+      } else mets.push({ d: 0, df: {}, lab: null, sh: null, dev: 0, state: null });
       let cys = 0; for (const c of str) if (c === 'C') cys++;
       const maxSS = Math.floor(cys / 2);
       for (const mt of mets) for (let ss = 0; ss <= maxSS; ss++) {
@@ -1076,7 +1269,8 @@ function buildSpecies(seq, opt) {
         if (vc.lab) parts.unshift(vc.lab); if (vc.sh) sp.unshift(vc.sh);
         if (mt.lab) parts.push(mt.lab); if (mt.sh) sp.push(mt.sh);
         if (maxSS) { parts.push(ss + ' S–S'); if (ss !== (opt.ss === 'oxidised' ? maxSS : 0) || opt.ss === 'either') sp.push(ss + ' S–S'); }
-        out.push({ mass: sum + mt.d - ss * SS_AVG, label: parts.length ? parts.join(', ') : 'full-length', short: sp.join(' '), prior: dev + vc.d + mt.dev + ssDev, len: str.length, seq: str });
+        const sf = F ? fAdd(fAdd(F, mt.df), { H: -2 * ss }) : null;
+        out.push({ formula: sf, mono: sf ? fMono(sf) : null, ncaaState: sites.length ? stateOf(assign) : null, cleave: pr ? (vc.lab === 'cleaved' ? 'cleaved' : 'uncleaved') : null, met: mt.state, ss, mass: sf ? fAvg(sf) : sum + mt.d - ss * SS_AVG, label: parts.length ? parts.join(', ') : 'full-length', short: sp.join(' '), prior: dev + vc.d + mt.dev + ssDev, len: str.length, seq: str });
       }
     }
   }
@@ -1099,7 +1293,13 @@ function modCandidates(mods, o) {
   if (depth >= 1) for (let i = 0; i < m; i++) for (let k = 1; k <= maxMult; k++) cand.push({ ids: Array(k).fill(i), d: mods[i].d * k });
   if (depth >= 2) for (let i = 0; i < m; i++) for (let j = i + 1; j < m; j++) cand.push({ ids: [i, j], d: mods[i].d + mods[j].d });
   if (depth >= 3) for (let i = 0; i < m; i++) for (let j = i + 1; j < m; j++) for (let k = j + 1; k < m; k++) cand.push({ ids: [i, j, k], d: mods[i].d + mods[j].d + mods[k].d });
-  for (const c of cand) { c.n = c.ids.length; c.text = lab(c.ids); c.short = sh(c.ids); }
+  // drop combinations of different modifications that (nearly) cancel each other, e.g. +NH3 and −NH3
+  for (let i = cand.length - 1; i >= 0; i--) { const c = cand[i]; if (new Set(c.ids).size > 1 && Math.abs(c.d) < 0.5) cand.splice(i, 1); }
+  for (const c of cand) {
+    c.n = c.ids.length; c.text = lab(c.ids); c.short = sh(c.ids);
+    let f = {}, dm = 0; for (const i of c.ids) { if (!mods[i].f) { f = null; break; } f = fAdd(f, mods[i].f); dm += mods[i].dm; }
+    c.f = f; c.dm = f ? dm : null;
+  }
   cand.sort((a, b) => a.d - b.d);
   return cand;
 }
@@ -1107,16 +1307,19 @@ function modCandidates(mods, o) {
 // For each peak: species alone, or species + modification(s), within tol. Ranked by
 // number of modifications, then species prior (deviations from the expected product), then |error|.
 function annotateWithSpecies(peaks, species, mods, o) {
-  const tol = o.tol, topN = o.topN || 3, cand = modCandidates(mods, o), ds = Float64Array.from(cand, c => c.d);
+  const mono = !!o.mono, topN = o.topN || 3;
+  let cand = modCandidates(mods, o);
+  if (mono) { cand = cand.filter(c => c.dm !== null).sort((a, b) => a.dm - b.dm); species = species.filter(s => s.mono); }
+  const key = mono ? 'dm' : 'd', ds = Float64Array.from(cand, c => c[key]);
   const lbD = v => { let lo = 0, hi = ds.length; while (lo < hi) { const mm = (lo + hi) >> 1; if (ds[mm] < v) lo = mm + 1; else hi = mm; } return lo; };
   return peaks.map(q => {
-    const hits = [];
+    const hits = [], M = mono ? q.mono : q.avg, tol = mono ? o.ppm * 1e-6 * M : o.tol;
     for (const sp of species) {
-      const need = q.avg - sp.mass;
-      if (Math.abs(need) <= tol) hits.push({ n: 0, prior: sp.prior, err: need, sp, text: sp.label, short: sp.short || (sp.main ? 'expected' : sp.label) });
+      const need = M - (mono ? sp.mono : sp.mass);
+      if (Math.abs(need) <= tol) hits.push({ n: 0, prior: sp.prior, err: need, ppm: need / M * 1e6, sp, f: sp.formula, text: sp.label, short: sp.short || (sp.main ? 'expected' : sp.label) });
       for (let i = lbD(need - tol); i < ds.length && ds[i] <= need + tol; i++) {
         const c = cand[i];
-        hits.push({ n: c.n, prior: sp.prior, err: need - c.d, sp, text: sp.label + ' + ' + c.text, short: ((sp.short ? sp.short + ' ' : '') + c.short).trim() });
+        hits.push({ n: c.n, prior: sp.prior, err: need - c[key], ppm: (need - c[key]) / M * 1e6, sp, f: sp.formula && c.f ? fAdd(sp.formula, c.f) : null, text: sp.label + ' + ' + c.text, short: ((sp.short ? sp.short + ' ' : '') + c.short).trim() });
       }
     }
     hits.sort((a, b) => a.n - b.n || a.prior - b.prior || Math.abs(a.err) - Math.abs(b.err));
@@ -1127,6 +1330,132 @@ function annotateWithSpecies(peaks, species, mods, o) {
 }
 
 if (typeof module !== 'undefined') module.exports = { buildSpecies, modCandidates, annotateWithSpecies, cleanSeq, checkSeq, PROTEASES };
+
+// ===== Analysis helpers: per-charge masses, monoisotopic fit, composition, ZIP =====
+function median(a) { if (!a.length) return NaN; const s = a.slice().sort((x, y) => x - y), n = s.length; return n % 2 ? s[n >> 1] : (s[n / 2 - 1] + s[n / 2]) / 2; }
+function meanSD(a) { const n = a.length; if (!n) return { mean: NaN, sd: NaN, n: 0 }; const m = a.reduce((x, y) => x + y, 0) / n; const sd = n > 1 ? Math.sqrt(a.reduce((x, y) => x + (y - m) ** 2, 0) / (n - 1)) : NaN; return { mean: m, sd, n, sem: sd / Math.sqrt(n) }; }
+function lbArr(a, v) { let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] < v) lo = m + 1; else hi = m; } return lo; }
+
+// Independent mass estimate from each charge state: centroid of the measured (pre-processed) signal
+// inside the peak's mass window mapped to that charge. Robust outlier rejection (median ± max(3·1.4826·MAD, 30 ppm)).
+function chargeMasses(q, pre, charges) {
+  const rows = [];
+  for (const c of charges) {
+    const z = c.z, a = (q.lo + z * PROTON) / z, b = (q.hi + z * PROTON) / z;
+    const i0 = lbArr(pre.x, a), i1 = lbArr(pre.x, b);
+    if (i1 - i0 < 2) continue;
+    let s = 0, sm = 0; for (let i = i0; i < i1; i++) { s += pre.y[i]; sm += pre.x[i] * pre.y[i]; }
+    if (!(s > 0)) continue;
+    const mz = sm / s; rows.push({ z, mz, mass: z * (mz - PROTON), I: s });
+  }
+  if (!rows.length) return { rows: [], n: 0, mean: NaN, sd: NaN };
+  const Imax = Math.max(...rows.map(r => r.I));
+  const use = rows.filter(r => r.I >= 0.1 * Imax);
+  const med = median(use.map(r => r.mass)), mad = 1.4826 * median(use.map(r => Math.abs(r.mass - med)));
+  const lim = Math.max(3 * mad, 30e-6 * med);
+  for (const r of rows) { r.rel = r.I / Imax; r.weak = r.I < 0.1 * Imax; r.out = !r.weak && Math.abs(r.mass - med) > lim; }
+  const st = meanSD(rows.filter(r => !r.weak && !r.out).map(r => r.mass));
+  return { rows, ...st, lim };
+}
+
+// Resolution model from the raw (unsmoothed) spectrum: FWHM of the tallest raw peak.
+function rawResolution(raw) {
+  let k = 0; for (let i = 1; i < raw.y.length; i++) if (raw.y[i] > raw.y[k]) k = i;
+  const h = raw.y[k] / 2; let l = k, r = k;
+  while (l > 0 && raw.y[l] > h) l--; while (r < raw.y.length - 1 && raw.y[r] > h) r++;
+  const fw = raw.mz[r] - raw.mz[l];
+  return { fw0: fw, mz0: raw.mz[k] };
+}
+function fwhmAt(mz, R, analyzer) { return analyzer === 'tof' ? R.fw0 * mz / R.mz0 : R.fw0 * Math.pow(mz / R.mz0, 1.5); }
+
+// Monoisotopic mass by fitting the theoretical isotope pattern to each resolved charge state of the raw spectrum.
+function fitMono(q, raw, R, formula, analyzer, charges) {
+  const f = formula || averagine(q.avg), src = formula ? 'formula' : 'averagine';
+  const pat0 = isotopePattern(f), pmax = Math.max(...pat0.map(p => p.p));
+  const pat = pat0.filter(p => p.p >= 1e-3 * pmax);
+  const m0 = pat0[0].m; let pa = 0, ps = 0; for (const p of pat0) { pa += p.p * p.m; ps += p.p; }
+  const d0 = q.avg - pa / ps; // initial offset: mono = m0 + d0
+  const per = [];
+  const zlist = charges.slice().sort((a, b) => b.v - a.v).slice(0, 14);
+  for (const c of zlist) {
+    const z = c.z, mzc = (q.avg + z * PROTON) / z, fw = fwhmAt(mzc, R, analyzer), spacing = 1.00235 / z;
+    if (!(fw < 0.6 * spacing)) { per.push({ z, resolved: false, fw, spacing }); continue; }
+    const sig = fw / 2.354820045, lo = (m0 + d0 - 3.5 + z * PROTON) / z, hi = (pat[pat.length - 1].m + d0 + 3.5 + z * PROTON) / z;
+    const i0 = lbArr(raw.mz, lo), i1 = lbArr(raw.mz, hi);
+    if (i1 - i0 < 10) { per.push({ z, resolved: true, ok: false, why: 'too few points' }); continue; }
+    let yy = 0; for (let i = i0; i < i1; i++) yy += raw.y[i] * raw.y[i];
+    if (!(yy > 0)) continue;
+    const g = new Float64Array(i1 - i0);
+    const score = d => {
+      g.fill(0);
+      for (const p of pat) {
+        const cc = (p.m + d + z * PROTON) / z, a = lbArr(raw.mz, cc - 4 * sig), b = lbArr(raw.mz, cc + 4 * sig);
+        for (let i = Math.max(a, i0); i < Math.min(b, i1); i++) { const t = (raw.mz[i] - cc) / sig; g[i - i0] += p.p * Math.exp(-0.5 * t * t); }
+      }
+      let yg = 0, gg = 0; for (let i = 0; i < g.length; i++) { yg += raw.y[i0 + i] * g[i]; gg += g[i] * g[i]; }
+      return gg > 0 ? { ssr: yy - yg * yg / gg, cos: yg / Math.sqrt(yy * gg) } : { ssr: yy, cos: 0 };
+    };
+    let best = d0, bs = Infinity;
+    for (let d = d0 - 2.5; d <= d0 + 2.5; d += 0.02) { const s = score(d).ssr; if (s < bs) { bs = s; best = d; } }
+    const c0 = best; for (let d = c0 - 0.03; d <= c0 + 0.03; d += 0.001) { const s = score(d).ssr; if (s < bs) { bs = s; best = d; } }
+    const sc = score(best);
+    per.push({ z, resolved: true, ok: sc.cos >= 0.7, cos: sc.cos, mono: m0 + best, mzMono: (m0 + best + z * PROTON) / z });
+  }
+  const good = per.filter(p => p.ok);
+  if (!good.length) return { mono: NaN, n: 0, per, src, reason: per.length && per.every(p => !p.resolved) ? 'isotopes not resolved' : 'no charge state fitted well' };
+  const med = median(good.map(p => p.mono)), mad = 1.4826 * median(good.map(p => Math.abs(p.mono - med))), lim = Math.max(3 * mad, 0.02);
+  for (const p of good) p.out = Math.abs(p.mono - med) > lim;
+  const s = meanSD(good.filter(p => !p.out).map(p => p.mono));
+  return { mono: s.mean, sd: s.sd, n: s.n, per, src, formula: f };
+}
+
+// Composition from peak areas, grouped by the top assignment's species attributes.
+function composition(peaks) {
+  const tot = peaks.reduce((a, q) => a + q.area, 0); if (!(tot > 0)) return [];
+  const groups = {};
+  const add = (g, k, v) => { (groups[g] = groups[g] || {})[k] = (groups[g][k] || 0) + v; };
+  let anySeq = false;
+  for (const q of peaks) {
+    const v = q.area / tot * 100, top = q.mod && q.mod.seq && ((q.mod.monoMatches && q.mod.monoMatches[0]) || q.mod.matches[0]);
+    if (q.mod && q.mod.seq) anySeq = true;
+    if (!top) { for (const g of ['ncAA site', 'Tag cleavage', 'N-terminal Met', 'Disulfides', 'Modification']) add(g, 'unassigned', v); continue; }
+    const sp = top.sp;
+    if (sp.ncaaState) add('ncAA site', sp.ncaaState === 'incorporated' ? 'ncAA incorporated' : sp.ncaaState === 'truncated' ? 'truncated at ncAA site' : sp.ncaaState.replace('mis:', '') + ' misincorporated', v);
+    if (sp.cleave) add('Tag cleavage', sp.cleave, v);
+    if (sp.met) add('N-terminal Met', sp.met === 'kept' ? 'Met retained' : sp.met === 'removed' ? 'Met removed' : 'Met removed + acetylated', v);
+    add('Disulfides', sp.ss + ' S–S', v);
+    add('Modification', top.n === 0 ? 'unmodified' : 'modified / adduct', v);
+  }
+  if (!anySeq) return [];
+  return Object.entries(groups).map(([g, o]) => ({ title: g, rows: Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ label: k, pct: v })) })).filter(g => g.rows.length > 1 || g.rows[0].label !== 'unassigned');
+}
+
+// Minimal ZIP (stored, no compression)
+function makeZip(files) {
+  const crcT = makeZip.t || (makeZip.t = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })());
+  const crc = u8 => { let c = 0xffffffff; for (let i = 0; i < u8.length; i++) c = crcT[(c ^ u8[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const enc = new TextEncoder(), parts = [], central = []; let off = 0;
+  const d = new Date(), dt = ((d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1)) & 0xffff, dd = (((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate()) & 0xffff;
+  for (const f of files) {
+    const name = enc.encode(f.name), data = typeof f.data === 'string' ? enc.encode(f.data) : f.data, c = crc(data);
+    const lh = new DataView(new ArrayBuffer(30));
+    lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(8, 0, true); lh.setUint16(10, dt, true); lh.setUint16(12, dd, true);
+    lh.setUint32(14, c, true); lh.setUint32(18, data.length, true); lh.setUint32(22, data.length, true); lh.setUint16(26, name.length, true); lh.setUint16(28, 0, true);
+    parts.push(new Uint8Array(lh.buffer), name, data);
+    const ch = new DataView(new ArrayBuffer(46));
+    ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true); ch.setUint16(10, 0, true); ch.setUint16(12, dt, true); ch.setUint16(14, dd, true);
+    ch.setUint32(16, c, true); ch.setUint32(20, data.length, true); ch.setUint32(24, data.length, true); ch.setUint16(28, name.length, true); ch.setUint32(42, off, true);
+    central.push(new Uint8Array(ch.buffer), name);
+    off += 30 + name.length + data.length;
+  }
+  const cs = central.reduce((a, b) => a + b.length, 0), end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true); end.setUint32(12, cs, true); end.setUint32(16, off, true);
+  return new Blob([...parts, ...central, new Uint8Array(end.buffer)], { type: 'application/zip' });
+}
+function b64enc(ta) { const u8 = new Uint8Array(ta.buffer, ta.byteOffset, ta.byteLength); let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
+function b64dec(str, Type) { const bin = atob(str), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); return new Type(u8.buffer); }
+
+if (typeof module !== 'undefined') module.exports = { median, meanSD, chargeMasses, rawResolution, fwhmAt, fitMono, composition, makeZip };
 
 </script>
 <script>
@@ -1188,10 +1517,11 @@ class Plot {
   dims() { const w = this.svg.clientWidth || 600, h = this.svg.clientHeight || 330; return { w, h, pw: w - this.m.l - this.m.r, ph: h - this.m.t - this.m.b }; }
   px(x, pw) { return this.m.l + (x - this.x0) / (this.x1 - this.x0) * pw; }
   ix(px, pw) { return this.x0 + (px - this.m.l) / pw * (this.x1 - this.x0); }
+  seriesMax(s) { let mx = 0; const a = lb(s.x, this.x0), b = lb(s.x, this.x1); for (let i = Math.max(0, a - 1); i <= Math.min(s.x.length - 1, b); i++) if (s.y[i] > mx) mx = s.y[i]; return mx; }
   visMax() {
     let mx = 0;
     for (const s of this.d.series) {
-      if (s.noScale) continue;
+      if (s.noScale || s.ownScale) continue;
       const a = lb(s.x, this.x0), b = lb(s.x, this.x1);
       for (let i = Math.max(0, a - 1); i <= Math.min(s.x.length - 1, b); i++) if (s.y[i] > mx) mx = s.y[i];
     }
@@ -1202,17 +1532,19 @@ class Plot {
     if (!forExport) this.m = { l: 56, r: 14, t: 26, b: 42 };
     const m = forExport ? { l: 56, r: 14, t: 26, b: 42 } : this.m, pw = w - m.l - m.r, ph = h - m.t - m.b, d = this.d;
     if (!d) return `<text x="${w / 2}" y="${h / 2}" text-anchor="middle" fill="${P.mut}" font-family="${P.font}" font-size="14">${esc(this.o.empty || 'No data')}</text>`;
-    const ymax = this.visMax(), Y = v => m.t + ph - Math.min(1.02, v / ymax) * ph;
+    const ymax = this.visMax(), mir = d.series.some(q => q.mirror), yLo = mir ? -ymax : 0;
+    const Yf = (sc, neg) => v => m.t + ph * (ymax - (neg ? -1 : 1) * Math.min(1.02 * ymax, v * sc)) / (ymax - yLo);
+    const Y = Yf(1, false);
     let s = forExport ? `<rect width="${w}" height="${h}" fill="${P.bg}"/>` : '';
-    const xt = niceTicks(this.x0, this.x1, Math.max(3, Math.floor(pw / 90))), yt = niceTicks(0, ymax, 5);
+    const xt = niceTicks(this.x0, this.x1, Math.max(3, Math.floor(pw / 90))), yt = niceTicks(yLo, ymax, mir ? 8 : 5);
     s += `<g font-family="${P.font}" font-size="11" fill="${P.mut}">`;
-    for (const v of yt.ticks) { const y = Y(v); s += `<line x1="${m.l}" x2="${m.l + pw}" y1="${y}" y2="${y}" stroke="${P.line}" stroke-width="0.6"/><text x="${m.l - 6}" y="${y + 3.5}" text-anchor="end">${tickLabel(v, yt.step)}</text>`; }
+    for (const v of yt.ticks) { const y = Y(v); s += `<line x1="${m.l}" x2="${m.l + pw}" y1="${y}" y2="${y}" stroke="${P.line}" stroke-width="${v === 0 && mir ? 1.2 : 0.6}"/><text x="${m.l - 6}" y="${y + 3.5}" text-anchor="end">${tickLabel(Math.abs(v), yt.step)}</text>`; }
     for (const v of xt.ticks) { const x = this.px(v, pw); s += `<line x1="${x}" x2="${x}" y1="${m.t + ph}" y2="${m.t + ph + 4}" stroke="${P.mut}"/><text x="${x}" y="${m.t + ph + 16}" text-anchor="middle">${tickLabel(v, xt.step)}</text>`; }
     s += `<text x="${m.l + pw / 2}" y="${h - 6}" text-anchor="middle" font-size="12">${esc(d.xlabel)}</text>`;
     s += `<text transform="translate(13 ${m.t + ph / 2}) rotate(-90)" text-anchor="middle" font-size="12">${esc(d.ylabel)}</text></g>`;
     s += `<defs><clipPath id="c${this.o.id}"><rect x="${m.l}" y="${m.t - 20}" width="${pw}" height="${ph + 20}"/></clipPath></defs><g clip-path="url(#c${this.o.id})">`;
     for (const r of d.regions || []) { const a = this.px(r.x0, pw), b = this.px(r.x1, pw); s += `<rect x="${a}" y="${m.t}" width="${Math.max(1, b - a)}" height="${ph}" fill="${P[r.c] || P.acc2}" opacity="${r.op ?? 1}"/>`; }
-    for (const se of d.series) s += `<path d="${this.path(se, pw, Y)}" fill="none" stroke="${P[se.c]}" stroke-width="${se.w || 1}" stroke-linejoin="round" opacity="${se.op ?? 1}"/>`;
+    for (const se of d.series) { const om = se.ownScale ? this.seriesMax(se) : 0, sc = se.ownScale ? (om > 0 ? ymax / 1.1 / om * 1 : 1) : 1; s += `<path d="${this.path(se, pw, Yf(sc, !!se.mirror))}" fill="none" stroke="${P[se.c]}" stroke-width="${se.w || 1}" stroke-linejoin="round" opacity="${se.op ?? 1}"/>`; }
     for (const mk of d.marks || []) {
       if (mk.x < this.x0 || mk.x > this.x1) continue;
       const x = this.px(mk.x, pw);
@@ -1237,15 +1569,21 @@ class Plot {
     const keep = this.m; this.m = m;
     const pw = w - m.l - m.r, ph = h - m.t - m.b, ink = ex ? '#000000' : P.ink;
     let vm = 0; { const a = lb(s0.x, this.x0), b = lb(s0.x, this.x1); for (let i = Math.max(0, a - 1); i <= Math.min(s0.x.length - 1, b); i++) if (s0.y[i] > vm) vm = s0.y[i]; }
-    const k = vm > 0 ? 100 / vm : 1, Ym = 100 / this.ymul, base = m.t + ph;
-    const Y = v => base - Math.min(1.03, v * k / Ym) * ph;
+    const k = vm > 0 ? 100 / vm : 1, Ym = 100 / this.ymul, mir = d.series.some(q => q.mirror), yLo = mir ? -Ym : 0;
+    const Yj = (kk, neg) => v => m.t + ph * (Ym - (neg ? -1 : 1) * Math.min(1.03 * Ym, v * kk)) / (Ym - yLo);
+    const Y = Yj(k, false), base = m.t + ph, zero = Y(0);
     let s = ex ? `<rect width="${w}" height="${h}" fill="#ffffff"/>` : '';
     s += `<defs><clipPath id="j${this.o.id}${ex ? 'x' : ''}"><rect x="${m.l}" y="${m.t - 30}" width="${pw}" height="${ph + 30}"/></clipPath></defs>`;
     s += `<g clip-path="url(#j${this.o.id}${ex ? 'x' : ''})">`;
     if (!ex) for (const r of d.regions || []) { const a = this.px(r.x0, pw), b = this.px(r.x1, pw); s += `<rect x="${a}" y="${m.t}" width="${Math.max(1, b - a)}" height="${ph}" fill="${P.acc2}"/>`; }
-    for (const se of d.series.slice(1)) s += `<path d="${this.path(se, pw, Y)}" fill="none" stroke="${ex ? '#00a862' : P.acc}" stroke-width="${ex ? 1.4 : 1}" opacity="0.85"/>`;
+    for (const se of d.series.slice(1)) {
+      if (se.ownScale) { const om = this.seriesMax(se), kk = om > 0 ? 100 / om : 1, Ys = Yj(kk, !!se.mirror), pp = this.path(se, pw, Ys), col = ex ? '#00a862' : P.acc;
+        s += se.mirror ? `<path d="${pp}L${(m.l + pw).toFixed(1)} ${zero}L${m.l} ${zero}Z" fill="${col}" stroke="${col}" stroke-width="${ex ? 0.8 : 0.6}"/>` : `<path d="${pp}" fill="none" stroke="${col}" stroke-width="${ex ? 1.6 : 1.2}"/>`; continue; }
+      s += `<path d="${this.path(se, pw, Y)}" fill="none" stroke="${ex ? '#00a862' : P.acc}" stroke-width="${ex ? 1.4 : 1}" opacity="0.85"/>`;
+    }
     const p0 = this.path(s0, pw, Y);
-    if (p0) s += `<path d="${p0}L${(m.l + pw).toFixed(1)} ${base}L${m.l} ${base}Z" fill="${ink}" stroke="${ink}" stroke-width="${ex ? 0.8 : 0.6}" stroke-linejoin="round"/>`;
+    if (p0) s += `<path d="${p0}L${(m.l + pw).toFixed(1)} ${zero}L${m.l} ${zero}Z" fill="${ink}" stroke="${ink}" stroke-width="${ex ? 0.8 : 0.6}" stroke-linejoin="round"/>`;
+    if (mir) s += `<line x1="${m.l}" x2="${m.l + pw}" y1="${zero}" y2="${zero}" stroke="${ink}" stroke-width="${ex ? 1 : 0.7}"/>`;
     if (!ex) for (const mk of d.marks || []) { if (mk.x < this.x0 || mk.x > this.x1) continue; const x = this.px(mk.x, pw); s += `<line x1="${x}" x2="${x}" y1="${m.t}" y2="${base}" stroke="${P.acc}" stroke-width="0.8" stroke-dasharray="3 3"/><text x="${x}" y="${m.t - 6}" text-anchor="middle" font-family="${font}" font-size="10.5" fill="${P.acc}">${esc(mk.t)}</text>`; }
     const placed = [];
     for (const L of (d.labels || []).slice().sort((a, b) => b.y - a.y)) {
@@ -1260,10 +1598,10 @@ class Plot {
     s += `</g>`;
     // axes: left + bottom only, outward ticks
     s += `<g stroke="${ink}" stroke-width="${sw}" fill="none" stroke-linecap="square"><path d="M${m.l} ${m.t - 2}V${base}H${m.l + pw}"/>`;
-    const yt = niceTicks(0, Ym, 5), xt = niceTicks(this.x0, this.x1, Math.max(3, Math.floor(pw / (fs * 4.6))));
+    const yt = niceTicks(yLo, Ym, mir ? 8 : 5), xt = niceTicks(this.x0, this.x1, Math.max(3, Math.floor(pw / (fs * 4.6))));
     const mant = Math.round(xt.step / Math.pow(10, Math.floor(Math.log10(xt.step)))), minor = xt.step / (mant === 2 ? 4 : 5);
     let lab = '';
-    for (const v of yt.ticks) { if (v <= 0) continue; const y = base - v / Ym * ph; s += `<path d="M${m.l - (ex ? 9 : 6)} ${y}H${m.l}"/>`; lab += `<text x="${m.l - (ex ? 14 : 9)}" y="${y + fs * 0.35}" text-anchor="end">${plainTick(v, yt.step)}</text>`; }
+    for (const v of yt.ticks) { if (v === 0 || (!mir && v < 0)) continue; const y = Y(v / k); s += `<path d="M${m.l - (ex ? 9 : 6)} ${y}H${m.l}"/>`; lab += `<text x="${m.l - (ex ? 14 : 9)}" y="${y + fs * 0.35}" text-anchor="end">${plainTick(Math.abs(v), yt.step)}</text>`; }
     for (let v = Math.ceil(this.x0 / minor) * minor; v <= this.x1 + 1e-9; v += minor) { const x = this.px(v, pw); if (x < m.l - 0.5 || x > m.l + pw + 0.5) continue; s += `<path d="M${x} ${base}V${base + (ex ? 6 : 4)}"/>`; }
     for (const v of xt.ticks) { const x = this.px(v, pw); if (x < m.l - 0.5 || x > m.l + pw + 0.5) continue; s += `<path d="M${x} ${base}V${base + (ex ? 11 : 7)}"/>`; lab += `<text x="${x}" y="${base + (ex ? 11 : 7) + fs * 1.1}" text-anchor="middle">${plainTick(v, xt.step)}</text>`; }
     s += `</g><g font-family="${font}" font-size="${fs}" fill="${ink}">${lab}</g>`;
@@ -1428,7 +1766,9 @@ function drawMass(keep) {
     if (lm !== 'none') labels.push({ x: q.apex, y: q.height, t: isJournal() ? (lm === 'apex' ? q.apex : q.avg).toFixed(2) : fmt(lm === 'apex' ? q.apex : q.avg, 1), b: !isJournal() && i === st.sel, sub: $('modAnnot').checked && q.mod && !q.mod.isRef && q.mod.matches.length ? shortMod(q.mod) : '' });
   });
   const r = st.res;
-  massP.set({ series: [{ x: r.mass, y: st.S100, c: 'ink', w: 1.3 }], regions, labels, xmin: r.mass[0], xmax: r.mass[r.mass.length - 1], xlabel: 'Mass (Da)', jx: 'Mass/Da', ylabel: 'Relative intensity (%)', xname: 'Mass', xdec: 1 }, keep);
+  const series = [{ x: r.mass, y: st.S100, c: 'ink', w: 1.3 }];
+  if (cmp.ref) series.push({ x: cmp.ref.mass, y: cmp.ref.S100, c: 'acc', w: 1.2, ownScale: true, mirror: $('cmpMode').value === 'mirror' });
+  massP.set({ series, regions, labels, xmin: r.mass[0], xmax: r.mass[r.mass.length - 1], xlabel: 'Mass (Da)', jx: 'Mass/Da', ylabel: 'Relative intensity (%)', xname: 'Mass', xdec: 1 }, keep);
 }
 
 // ---------- data loading ----------
@@ -1577,40 +1917,45 @@ function readParams() {
   return { p, errs };
 }
 const tick = () => new Promise(r => setTimeout(r, 0));
-$('runBtn').addEventListener('click', async () => {
+// core deconvolution of a spectrum (shared by single runs, sessions and batch)
+async function deconvolve(sp, p, pre0, onIter, shouldStop = () => st.stop) {
+  const pre = preprocess(sp.mz, sp.y, pre0);
+  const eng = createEngine(pre.x, pre.y, p);
+  if (!eng.work) throw new Error('No charge state of any mass in range lands inside the m/z window. Check the mass and charge ranges.');
+  const t0 = performance.now(); let done = 0, chunk = 1, stopped = false;
+  while (done < p.iters) {
+    if (shouldStop()) { stopped = true; break; }
+    const a = performance.now(); const n = Math.min(chunk, p.iters - done); eng.step(n); done += n;
+    chunk = Math.max(1, Math.round(n * 120 / Math.max(performance.now() - a, 1)));
+    onIter && onIter(done, p.iters, (performance.now() - t0) / done * (p.iters - done) / 1000, eng);
+    await tick();
+  }
+  const res = eng.result();
+  return { pre, res, stopped, time: (performance.now() - t0) / 1000, eng };
+}
+async function runDeconv() {
   if (st.running || !st.raw) return;
   const { p, errs } = readParams();
   if (errs.length) { setStatus(errs.join(' '), true); return; }
   st.running = true; st.stop = false; $('runBtn').disabled = true; $('stopBtn').disabled = false; $('prog').style.width = '0%';
   setStatus('Preparing…'); await tick();
-  const t0 = performance.now();
   try {
-    const pre = preprocess(st.raw.mz, st.raw.y, preOpts(p.gridStep));
-    const eng = createEngine(pre.x, pre.y, p);
-    if (!eng.work) throw new Error('No charge state of any mass in range lands inside the m/z window. Check the mass and charge ranges.');
-    setStatus(`Grid ${pre.x.length.toLocaleString()} points × ${eng.B.toLocaleString()} mass bins × ${eng.Z} charges (${(eng.work / 1e6).toFixed(1)} M kernel terms)…`);
-    await tick();
-    let done = 0, chunk = 1;
-    while (done < p.iters && !st.stop) {
-      const a = performance.now(); const n = Math.min(chunk, p.iters - done); eng.step(n); done += n;
-      const dt = performance.now() - a; chunk = Math.max(1, Math.round(n * 120 / Math.max(dt, 1)));
-      $('prog').style.width = (done / p.iters * 100).toFixed(1) + '%';
-      const eta = (performance.now() - t0) / done * (p.iters - done) / 1000;
-      setStatus(`Iteration ${done} / ${p.iters}${done < p.iters ? ' · ~' + Math.ceil(eta) + ' s left' : ''}`);
-      await tick();
-    }
-    const r = eng.result();
-    st.res = r; st.pre = pre; st.params = p;
+    const out = await deconvolve(st.raw, p, preOpts(p.gridStep), (done, n, eta, eng) => {
+      $('prog').style.width = (done / n * 100).toFixed(1) + '%';
+      setStatus(`Iteration ${done} / ${n}${done < n ? ' · ~' + Math.ceil(eta) + ' s left' : ''} · ${eng.B.toLocaleString()} mass bins × ${eng.Z} charges`);
+    });
+    const r = out.res;
+    st.res = r; st.pre = out.pre; st.params = p; st.time = out.time;
     let mx = 0; for (const v of r.S) if (v > mx) mx = v;
     st.S100 = r.S.map(v => v / (mx || 1) * 100);
     st.fit100 = r.yhat.map(v => v * 100);
-    st.time = (performance.now() - t0) / 1000;
     mapState.x0 = r.mass[0]; mapState.x1 = r.mass[r.mass.length - 1];
     pick(); massP.d = null; drawMass(false); drawMz(true); renderMap();
-    setStatus(`${st.stop ? 'Stopped' : 'Done'} after ${r.iter} iterations in ${st.time.toFixed(1)} s. Fit R² = ${r.r2.toFixed(4)}.`);
+    setStatus(`${out.stopped ? 'Stopped' : 'Done'} after ${r.iter} iterations in ${st.time.toFixed(1)} s. Fit R² = ${r.r2.toFixed(4)}.` + (st.monoNote ? ' ' + st.monoNote : ''));
   } catch (e) { setStatus(e.message || String(e), true); }
-  st.running = false; $('runBtn').disabled = false; $('stopBtn').disabled = true;
-});
+  st.running = false; $('runBtn').disabled = false; $('stopBtn').disabled = true; $('prog').style.width = '0%';
+}
+$('runBtn').addEventListener('click', runDeconv);
 $('stopBtn').addEventListener('click', () => { st.stop = true; });
 
 // ---------- sequence → expected species ----------
@@ -1645,7 +1990,7 @@ function updateSeq() {
   if (!seq) { $('seqInfo').textContent = 'Optional. With a sequence, expected species are generated and peaks are annotated automatically.'; $('spPanel').hidden = true; reassign(); return; }
   const bad = checkSeq(seq);
   if (bad) { seqState.err = `Unknown residue "${bad.a}" at position ${bad.pos}.`; $('seqInfo').textContent = seqState.err; $('spPanel').hidden = true; reassign(); return; }
-  const ncaa = [...$('ncaaSites').querySelectorAll('select')].map(s => { if (!s.value) return null; const [v, ...n] = s.value.split('|'); return { mw: +v, name: n.join('|') }; });
+  const ncaa = [...$('ncaaSites').querySelectorAll('select')].map(s => { if (!s.value) return null; const [v, ...n] = s.value.split('|'); const name = n.join('|'); return { mw: +v, name, f: ncaaResidueFormula(name) }; });
   const opt = { met: $('seqMet').value, ss: $('seqSS').value, protease: $('seqProt').value, trunc: $('seqTrunc').checked, mis: [...$('misAA').querySelectorAll('input:checked')].map(i => i.dataset.aa), ncaa };
   const plain = seq.replace(/X/g, '');
   const ext = calcExt(plain); let extN = 0;
@@ -1655,7 +2000,7 @@ function updateSeq() {
     const r = buildSpecies(seq, opt);
     seqState.species = r.species;
     const m = r.species[0];
-    $('seqInfo').textContent = `${infoBase} · expected product ${fmt(m.mass, 2)} Da (${m.label})` + (r.limited ? ' · more than 3 ncAA sites: misincorporation variants omitted' : '');
+    $('seqInfo').textContent = `${infoBase} · expected product ${fmt(m.mass, 2)} Da average${m.mono ? `, ${fmt(m.mono, 4)} Da monoisotopic (${fStr(m.formula)})` : ' (no formula: a custom ncAA has no structure, so no monoisotopic mass)'} · ${m.label}` + (r.limited ? ' · more than 3 ncAA sites: misincorporation variants omitted' : '');
     $('theo').value = m.mass.toFixed(2); $('modRef').value = 'theo';
     renderSpecies();
   } catch (e) { seqState.err = e.message; $('seqInfo').textContent = infoBase + ' · ' + e.message; $('spPanel').hidden = true; }
@@ -1667,10 +2012,10 @@ function renderSpecies() {
   const main = sp[0], n = seqState.showAll ? sp.length : Math.min(12, sp.length);
   $('spInfo').textContent = `${sp.length} species, sorted by how far each departs from the expected product (first row). Average masses.`;
   $('spAll').textContent = seqState.showAll ? 'Show fewer' : `Show all (${sp.length})`; $('spAll').hidden = sp.length <= 12;
-  $('spBody').innerHTML = sp.slice(0, n).map((s, i) => `<tr class="${s.main ? 'main' : ''}"><td>${i + 1}</td><td>${esc(s.label)}${s.main ? ' (expected)' : ''}</td><td>${fmt(s.mass, 2)}</td><td>${i ? (s.mass - main.mass >= 0 ? '+' : '') + fmt(s.mass - main.mass, 2) : '–'}</td><td>${s.len}</td></tr>`).join('');
+  $('spBody').innerHTML = sp.slice(0, n).map((s, i) => `<tr class="${s.main ? 'main' : ''}"><td>${i + 1}</td><td>${esc(s.label)}${s.main ? ' (expected)' : ''}</td><td>${fmt(s.mass, 2)}</td><td>${s.mono ? fmt(s.mono, 4) : '–'}</td><td>${i ? (s.mass - main.mass >= 0 ? '+' : '') + fmt(s.mass - main.mass, 2) : '–'}</td><td>${s.len}</td></tr>`).join('');
 }
 $('spAll').addEventListener('click', () => { seqState.showAll = !seqState.showAll; renderSpecies(); });
-$('spCsv').addEventListener('click', () => { const rows = [['species', 'average_mass_Da', 'delta_vs_expected_Da', 'length_aa', 'expected', 'sequence']]; const m = seqState.species[0]; seqState.species.forEach(s => rows.push(['"' + s.label + '"', s.mass.toFixed(3), (s.mass - m.mass).toFixed(3), s.len, s.main ? 'yes' : '', s.seq])); const t = csv(rows); save(`${base()}_expected_species_${stamp()}.csv`, t, t); });
+$('spCsv').addEventListener('click', () => { const rows = [['species', 'average_mass_Da', 'monoisotopic_mass_Da', 'formula', 'delta_vs_expected_Da', 'length_aa', 'expected', 'sequence']]; const m = seqState.species[0]; seqState.species.forEach(s => rows.push(['"' + s.label + '"', s.mass.toFixed(3), s.mono ? s.mono.toFixed(4) : '', s.formula ? fStr(s.formula) : '', (s.mass - m.mass).toFixed(3), s.len, s.main ? 'yes' : '', s.seq])); const t = csv(rows); save(`${base()}_expected_species_${stamp()}.csv`, t, t); });
 let seqT = 0;
 $('seq').addEventListener('input', () => { clearTimeout(seqT); seqT = setTimeout(updateSeq, 250); });
 for (const id of ['seqMet', 'seqSS', 'seqProt', 'seqTrunc', 'ncaaCustom']) $(id).addEventListener('change', updateSeq);
@@ -1678,62 +2023,102 @@ $('misAA').addEventListener('change', updateSeq);
 $('ncaaSites').addEventListener('change', e => { const s = e.target.closest('select'); if (s) drawSmiles(+s.dataset.k); updateSeq(); });
 
 // ---------- peaks ----------
-function pick() {
-  if (!st.res) return;
-  const r = st.res, p = st.params;
-  st.peaks = pickPeaks(r.mass, r.S, { thresh: (+$('pThr').value || 0) / 100, window: +$('pWin').value || p.massStep * 5, frac: (+$('pFrac').value || 0) / 100 });
-  for (const q of st.peaks) {
-    const prof = chargeProfile(r, p.zMin, q.loIdx, q.hiIdx);
+const DUPN = new Set(['Disulfide bond (−2H)', 'N-terminal Met removal', 'Met removal + N-acetylation']);
+const CATS = [['adduct', 'Adducts / salts'], ['chemical', 'Chemical / handling'], ['expression', 'Expression / processing'], ['ptm', 'Biological PTMs'], ['metal', 'Bound metal ions']];
+$('modCats').innerHTML = CATS.map(([k, t]) => `<label class="chk"><input type="checkbox" data-cat="${k}" checked> ${t}</label>`).join('');
+attachModFormulas(MODS);
+function activeMods() {
+  const on = new Set([...document.querySelectorAll('#modCats input:checked')].map(i => i.dataset.cat));
+  return MODS.filter(m => on.has(m.c)).concat(parseCustomMods($('modCustom').value));
+}
+function readUI() {
+  return { thr: (+$('pThr').value || 0) / 100, win: +$('pWin').value, frac: (+$('pFrac').value || 0) / 100,
+    modOn: $('modOn').checked, seqAnnot: $('seqAnnot').checked, tol: +$('modTol').value || 1, depth: +$('modDepth').value, topN: +$('modTop').value || 3,
+    modRef: $('modRef').value, theo: +$('theo').value, mods: activeMods(),
+    mono: $('monoOn').checked, monoAn: $('monoAn').value, monoTol: +$('monoTol').value || 10, species: seqState.species };
+}
+// pick peaks, per-charge masses, annotation, optional monoisotopic fit — pure apart from the inputs
+function analysePeaks(res, pre, p, raw, ui) {
+  const peaks = pickPeaks(res.mass, res.S, { thresh: ui.thr, window: ui.win || p.massStep * 5, frac: ui.frac });
+  for (const q of peaks) {
+    const prof = chargeProfile(res, p.zMin, q.loIdx, q.hiIdx);
     const mx = Math.max(...prof.map(c => c.v));
     q.charges = prof.filter(c => c.v >= 0.05 * mx);
     const sig = prof.filter(c => c.v >= 0.1 * mx);
     const zmax = prof.reduce((a, c) => c.v > a.v ? c : a, prof[0]);
     q.zText = sig.length ? `${sig[0].z}–${sig[sig.length - 1].z} (max ${zmax.z})` : '–';
+    q.zm = chargeMasses(q, pre, q.charges);
   }
-  st.sel = st.peaks.length ? st.peaks.reduce((bi, q, i, a) => q.height > a[bi].height ? i : bi, 0) : -1;
-  assign();
-  renderTable(); renderKpis();
+  annotate(peaks, ui);
+  let note = '';
+  if (ui.mono && raw) {
+    const R = rawResolution(raw);
+    for (const q of peaks) {
+      const top = q.mod && q.mod.seq && q.mod.matches[0];
+      q.monoFit = fitMono(q, raw, R, top && top.f ? top.f : null, ui.monoAn, q.charges);
+      q.mono = q.monoFit.mono;
+    }
+    const nOK = peaks.filter(q => Number.isFinite(q.mono)).length;
+    note = nOK ? `Monoisotopic mass fitted for ${nOK} of ${peaks.length} peaks.` : `Monoisotopic fit not possible: ${peaks[0] && peaks[0].monoFit ? peaks[0].monoFit.reason : 'no peaks'} (raw peak FWHM ${R.fw0.toFixed(3)} at m/z ${R.mz0.toFixed(0)}).`;
+    annotate(peaks, ui);
+  }
+  return { peaks, note };
 }
-const CATS = [['adduct', 'Adducts / salts'], ['chemical', 'Chemical / handling'], ['expression', 'Expression / processing'], ['ptm', 'Biological PTMs'], ['metal', 'Bound metal ions']];
-$('modCats').innerHTML = CATS.map(([k, t]) => `<label class="chk"><input type="checkbox" data-cat="${k}" checked> ${t}</label>`).join('');
-function activeMods() {
-  const on = new Set([...document.querySelectorAll('#modCats input:checked')].map(i => i.dataset.cat));
-  return MODS.filter(m => on.has(m.c)).concat(parseCustomMods($('modCustom').value));
-}
-function assign() {
-  for (const q of st.peaks) q.mod = null;
-  if (!$('modOn').checked || !st.peaks.length) return;
-  if ($('seqAnnot').checked && seqState && seqState.species.length) {
-    const main = seqState.species[0];
-    const dupNames = new Set(['Disulfide bond (−2H)', 'N-terminal Met removal', 'Met removal + N-acetylation']);
-    const res = annotateWithSpecies(st.peaks, seqState.species, activeMods().filter(m => !dupNames.has(m.n)), { tol: +$('modTol').value || 1, depth: +$('modDepth').value, topN: +$('modTop').value || 3 });
-    st.peaks.forEach((q, i) => { q.mod = { delta: q.avg - main.mass, ref: main.mass, useTheo: true, isRef: false, seq: true, matches: res[i].matches }; });
+function annotate(peaks, ui) {
+  for (const q of peaks) q.mod = null;
+  if (!ui.modOn || !peaks.length) return;
+  if (ui.seqAnnot && ui.species.length) {
+    const main = ui.species[0], mods = ui.mods.filter(m => !DUPN.has(m.n));
+    const res = annotateWithSpecies(peaks, ui.species, mods, { tol: ui.tol, depth: ui.depth, topN: ui.topN });
+    peaks.forEach((q, i) => { q.mod = { delta: q.avg - main.mass, ref: main.mass, useTheo: true, isRef: false, seq: true, matches: res[i].matches }; });
+    const mp = peaks.filter(q => Number.isFinite(q.mono));
+    if (ui.mono && mp.length && main.mono) {
+      const rm = annotateWithSpecies(mp, ui.species, mods, { ppm: ui.monoTol, mono: true, depth: ui.depth, topN: ui.topN });
+      mp.forEach((q, i) => { q.mod.monoMatches = rm[i].matches; q.mod.monoDelta = q.mono - main.mono; });
+    }
     return;
   }
-  const theo = +$('theo').value, useTheo = $('modRef').value === 'theo' && theo > 0;
-  const ref = useTheo ? theo : st.peaks.reduce((a, q) => q.height > a.height ? q : a, st.peaks[0]).avg;
-  const res = assignMods(st.peaks, ref, activeMods(), { tol: +$('modTol').value || 1, depth: +$('modDepth').value, topN: +$('modTop').value || 3, allowLoss: !useTheo });
-  st.peaks.forEach((q, i) => { q.mod = res[i]; q.mod.ref = ref; q.mod.useTheo = useTheo; });
+  const useTheo = ui.modRef === 'theo' && ui.theo > 0;
+  const ref = useTheo ? ui.theo : peaks.reduce((a, q) => q.height > a.height ? q : a, peaks[0]).avg;
+  const res = assignMods(peaks, ref, ui.mods, { tol: ui.tol, depth: ui.depth, topN: ui.topN, allowLoss: !useTheo });
+  peaks.forEach((q, i) => { q.mod = res[i]; q.mod.ref = ref; q.mod.useTheo = useTheo; });
+}
+function topMatch(q) { const m = q.mod; if (!m || m.isRef) return null; return (m.monoMatches && m.monoMatches[0]) || m.matches[0] || null; }
+function pick() {
+  if (!st.res) return;
+  const out = analysePeaks(st.res, st.pre, st.params, st.raw, readUI());
+  st.peaks = out.peaks; st.monoNote = out.note;
+  st.sel = st.peaks.length ? st.peaks.reduce((bi, q, i, a) => q.height > a[bi].height ? i : bi, 0) : -1;
+  renderTable(); renderKpis(); renderZ(); renderComp(); renderCmp();
 }
 function modText(md) {
-  if (md.seq) return md.matches.length ? md.matches.map(h => `${h.text} (${h.err >= 0 ? '+' : ''}${h.err.toFixed(2)})`).join('; ') : 'no species or modification within tolerance';
+  const fmtH = (h, mono) => `${h.text} (${h.err >= 0 ? '+' : ''}${mono ? h.err.toFixed(4) + ' Da, ' + (h.ppm >= 0 ? '+' : '') + h.ppm.toFixed(1) + ' ppm' : h.err.toFixed(2)})`;
+  if (md.seq) {
+    let t = md.matches.length ? md.matches.map(h => fmtH(h, false)).join('; ') : 'no species or modification within tolerance';
+    if (md.monoMatches) t = (md.monoMatches.length ? 'Mono: ' + md.monoMatches.map(h => fmtH(h, true)).join('; ') : 'Mono: no match within tolerance') + ' | Avg: ' + t;
+    return t;
+  }
   if (md.isRef) return md.useTheo ? 'matches theoretical mass' : 'reference (tallest peak)';
   if (!md.matches.length) return 'no match within tolerance';
-  return md.matches.map(h => `${h.text} (${h.err >= 0 ? '+' : ''}${h.err.toFixed(2)})`).join('; ');
+  return md.matches.map(h => fmtH(h, false)).join('; ');
 }
-function shortMod(md) { return md.matches[0].short || ''; }
-function reassign() { if (!st.res) return; assign(); renderTable(); drawMass(true); }
-for (const id of ['modOn', 'seqAnnot', 'modRef', 'modTol', 'modDepth', 'modTop', 'modCustom', 'modAnnot']) $(id).addEventListener('change', reassign);
+function shortMod(md) { const h = (md.monoMatches && md.monoMatches[0]) || md.matches[0]; return h ? h.short || '' : ''; }
+function reassign() { if (!st.res) return; annotate(st.peaks, readUI()); renderTable(); drawMass(true); renderKpis(); renderComp(); }
+for (const id of ['modOn', 'seqAnnot', 'modRef', 'modTol', 'modDepth', 'modTop', 'modCustom', 'modAnnot', 'monoTol']) $(id).addEventListener('change', reassign);
 $('modCats').addEventListener('change', reassign);
+for (const id of ['monoOn', 'monoAn']) $(id).addEventListener('change', () => { if (st.res) { pick(); drawMass(true); drawMz(true); setStatus(st.monoNote || 'Monoisotopic mode off.'); } });
 for (const id of ['figStyle', 'figLabel', 'showFit']) $(id).addEventListener('change', () => { drawMz(true); drawMass(true); });
-function selectPeak(i) { st.sel = i; renderTable(); drawMass(true); drawMz(true); renderKpis(); }
+$('cmpMode').addEventListener('change', () => drawMass(true));
+function selectPeak(i) { st.sel = i; renderTable(); drawMass(true); drawMz(true); renderKpis(); renderZ(); }
+const sdTxt = q => q.zm && q.zm.n ? (q.zm.n > 1 ? fmt(q.zm.sd, 2) : '–') + ` (${q.zm.n})` : '–';
+const monoTxt = q => Number.isFinite(q.mono) ? fmt(q.mono, 4) + (q.monoFit.n > 1 ? ' ± ' + q.monoFit.sd.toFixed(4) : '') + ` (${q.monoFit.n})` : (q.monoFit ? q.monoFit.reason : '–');
 function renderTable() {
   const tb = $('pkBody');
-  if (!st.peaks.length) { tb.innerHTML = `<tr><td colspan="12" style="text-align:left;color:var(--mut)">${st.res ? 'No peaks above the threshold.' : 'No results yet.'}</td></tr>`; return; }
+  if (!st.peaks.length) { tb.innerHTML = `<tr><td colspan="14" style="text-align:left;color:var(--mut)">${st.res ? 'No peaks above the threshold.' : 'No results yet.'}</td></tr>`; return; }
   const theo = +$('theo').value;
   tb.innerHTML = st.peaks.map((q, i) => {
     const dd = theo > 0 ? q.avg - theo : NaN;
-    return `<tr data-i="${i}" class="${i === st.sel ? 'sel' : ''}"><td>${i + 1}</td><td><b>${fmt(q.avg, 2)}</b></td><td>${fmt(q.apex, 2)}</td><td>${fmt(dd, 2)}</td><td>${fmt(dd / theo * 1e6, 1)}</td><td>${fmt(q.height, 1)}</td><td>${fmt(q.pct, 1)}</td><td>${fmt(q.fwhm, 1)}</td><td>${esc(q.zText)}</td><td>${q.mod ? (q.mod.isRef ? 'ref' : (q.mod.delta >= 0 ? '+' : '') + fmt(q.mod.delta, 2)) : '–'}</td><td class="a">${q.mod ? esc(modText(q.mod)) : '–'}</td><td class="f">${esc(q.flag)}</td></tr>`;
+    return `<tr data-i="${i}" class="${i === st.sel ? 'sel' : ''}"><td>${i + 1}</td><td><b>${fmt(q.avg, 2)}</b></td><td>${sdTxt(q)}</td><td>${esc(monoTxt(q))}</td><td>${fmt(q.apex, 2)}</td><td>${fmt(dd, 2)}</td><td>${fmt(dd / theo * 1e6, 1)}</td><td>${fmt(q.height, 1)}</td><td>${fmt(q.pct, 1)}</td><td>${fmt(q.fwhm, 1)}</td><td>${esc(q.zText)}</td><td>${q.mod ? (q.mod.isRef ? 'ref' : (q.mod.delta >= 0 ? '+' : '') + fmt(q.mod.delta, 2)) : '–'}</td><td class="a">${q.mod ? esc(modText(q.mod)) : '–'}</td><td class="f">${esc(q.flag)}</td></tr>`;
   }).join('');
 }
 $('pkBody').addEventListener('click', e => { const tr = e.target.closest('tr[data-i]'); if (!tr) return; const i = +tr.dataset.i; selectPeak(i); const q = st.peaks[i]; const span = Math.max(50, (q.hi - q.lo) * 8); massP.setRange(q.avg - span / 2, q.avg + span / 2); });
@@ -1742,11 +2127,55 @@ function renderKpis() {
   if (!st.res || !q) { k.hidden = true; return; }
   const theo = +$('theo').value;
   const dd = theo > 0 ? `<div class="sm"><b>${(q.avg - theo >= 0 ? '+' : '') + fmt(q.avg - theo, 2)} Da</b><span>vs theoretical (${fmt((q.avg - theo) / theo * 1e6, 1)} ppm)</span></div>` : '';
-  k.innerHTML = `<div><b>${fmt(q.avg, 2)} Da</b><span>average mass, peak ${st.sel + 1} of ${st.peaks.length}</span></div><div class="sm"><b>${fmt(q.apex, 2)}</b><span>apex (Da)</span></div>${dd}<div class="sm"><b>${esc(q.zText)}</b><span>charge states</span></div><div class="sm"><b>${st.res.r2.toFixed(4)}</b><span>fit R² · ${st.res.iter} iterations</span></div>`;
+  const sd = q.zm && q.zm.n > 1 ? ` ± ${q.zm.sd.toFixed(2)}` : '';
+  const mono = Number.isFinite(q.mono) ? `<div class="sm"><b>${fmt(q.mono, 4)}${q.monoFit.n > 1 ? ' ± ' + q.monoFit.sd.toFixed(4) : ''}</b><span>monoisotopic (Da, ${q.monoFit.n} z, ${q.monoFit.src})</span></div>` : '';
+  const tm = topMatch(q);
+  k.innerHTML = `<div><b>${fmt(q.avg, 2)}${sd} Da</b><span>average mass, peak ${st.sel + 1} of ${st.peaks.length}${q.zm && q.zm.n ? ` · SD over ${q.zm.n} charge states` : ''}</span></div>${mono}<div class="sm"><b>${fmt(q.apex, 2)}</b><span>apex (Da)</span></div>${dd}${tm ? `<div class="sm"><b>${esc(tm.short || tm.text)}</b><span>best assignment</span></div>` : ''}<div class="sm"><b>${st.res.r2.toFixed(4)}</b><span>fit R² · ${st.res.iter} iterations</span></div>`;
   k.hidden = false;
 }
+function renderZ() {
+  const q = st.peaks[st.sel]; if (!q || !q.zm) { $('zPanel').hidden = true; return; }
+  $('zPanel').hidden = false;
+  $('zTitle').textContent = `Charge-state masses · peak ${st.sel + 1} (${fmt(q.avg, 2)} Da)`;
+  const per = q.monoFit ? Object.fromEntries(q.monoFit.per.map(p => [p.z, p])) : {};
+  $('zInfo').textContent = q.zm.n ? `Each charge state's mass is the centroid of the measured signal in this peak's window at that charge. Mean of ${q.zm.n} charge states: ${fmt(q.zm.mean, 2)} ± ${q.zm.n > 1 ? q.zm.sd.toFixed(2) : '–'} Da (SEM ${q.zm.n > 1 ? q.zm.sem.toFixed(2) : '–'}); deconvolved centroid ${fmt(q.avg, 2)} Da. Charge states under 10% intensity are not used; outliers (beyond ±${q.zm.lim.toFixed(2)} Da of the median) usually mean another species overlaps at that charge.` : 'No charge state had enough signal in this window.';
+  $('zBody').innerHTML = q.zm.rows.slice().sort((a, b) => a.z - b.z).map(r => { const pm = per[r.z]; return `<tr class="${r.out ? 'out' : ''}"><td>${r.z}</td><td>${r.mz.toFixed(4)}</td><td>${fmt(r.mass, 2)}</td><td>${Number.isFinite(q.zm.mean) ? (r.mass - q.zm.mean >= 0 ? '+' : '') + (r.mass - q.zm.mean).toFixed(2) : '–'}</td><td>${(r.rel * 100).toFixed(0)}%</td><td>${pm ? (pm.ok ? fmt(pm.mono, 4) + (pm.out ? ' (outlier)' : '') : pm.resolved === false ? 'unresolved' : 'poor fit') : '–'}</td><td>${r.weak ? 'weak' : r.out ? 'outlier' : 'yes'}</td></tr>`; }).join('');
+}
+$('zCsv').addEventListener('click', () => { const q = st.peaks[st.sel]; if (!q) return; const per = q.monoFit ? Object.fromEntries(q.monoFit.per.map(p => [p.z, p])) : {}; const rows = [['z', 'mz_centroid', 'mass_Da', 'rel_intensity', 'used', 'mono_fit_Da', 'mono_fit_cosine']]; q.zm.rows.forEach(r => { const pm = per[r.z]; rows.push([r.z, r.mz.toFixed(5), r.mass.toFixed(3), r.rel.toFixed(4), r.weak ? 'weak' : r.out ? 'outlier' : 'yes', pm && pm.ok ? pm.mono.toFixed(5) : '', pm && pm.cos ? pm.cos.toFixed(4) : '']); }); const t = csv(rows); save(`${base()}_charge_states_peak${st.sel + 1}_${stamp()}.csv`, t, t); });
+function renderComp() {
+  const g = composition(st.peaks); st.comp = g;
+  if (!g.length) { $('compPanel').hidden = true; return; }
+  $('compPanel').hidden = false;
+  $('compBody').innerHTML = g.map(gr => `<div><h3>${esc(gr.title)}</h3>${gr.rows.map(r => `<div class="bar2"><span>${esc(r.label)}</span><span class="t"><i style="width:${Math.max(0.5, r.pct).toFixed(1)}%"></i></span><span class="v">${r.pct.toFixed(1)}%</span></div>`).join('')}</div>`).join('');
+}
+$('compCsv').addEventListener('click', () => { if (!st.comp) return; const rows = [['group', 'category', 'percent_of_total_area']]; st.comp.forEach(g => g.rows.forEach(r => rows.push(['"' + g.title + '"', '"' + r.label + '"', r.pct.toFixed(2)]))); const t = csv(rows); save(`${base()}_composition_${stamp()}.csv`, t, t); });
+
+// ---------- comparison with a pinned reference ----------
+const cmp = { ref: null };
+function renderCmp() {
+  const btnU = document.querySelector('.tools[data-plot=mass] [data-a=unpin]'); if (btnU) btnU.hidden = !cmp.ref;
+  if (!cmp.ref || !st.res) { $('cmpPanel').hidden = true; return; }
+  $('cmpPanel').hidden = false;
+  const tol = Math.max(+$('pWin').value || 5, 3), used = new Set(), rows = [];
+  for (const q of st.peaks) {
+    let bi = -1, bd = Infinity; cmp.ref.peaks.forEach((r, i) => { const d = Math.abs(r.avg - q.avg); if (d < bd && !used.has(i)) { bd = d; bi = i; } });
+    if (bi >= 0 && bd <= tol) { used.add(bi); const r = cmp.ref.peaks[bi]; rows.push({ cur: q.avg, ref: r.avg, d: q.avg - r.avg, cp: q.pct, rp: r.pct }); }
+    else rows.push({ cur: q.avg, ref: NaN, d: NaN, cp: q.pct, rp: 0 });
+  }
+  cmp.ref.peaks.forEach((r, i) => { if (!used.has(i)) rows.push({ cur: NaN, ref: r.avg, d: NaN, cp: 0, rp: r.pct }); });
+  rows.sort((a, b) => (Number.isFinite(a.cur) ? a.cur : a.ref) - (Number.isFinite(b.cur) ? b.cur : b.ref));
+  cmp.rows = rows;
+  $('cmpInfo').textContent = `Reference: ${cmp.ref.name}. Peaks are paired when within ${tol} Da; unpaired peaks appeared or disappeared.`;
+  $('cmpBody').innerHTML = rows.map(r => `<tr><td>${Number.isFinite(r.cur) ? fmt(r.cur, 2) : 'absent'}</td><td>${Number.isFinite(r.ref) ? fmt(r.ref, 2) : 'absent'}</td><td>${Number.isFinite(r.d) ? (r.d >= 0 ? '+' : '') + r.d.toFixed(2) : '–'}</td><td>${r.cp.toFixed(1)}</td><td>${r.rp.toFixed(1)}</td><td>${(r.cp - r.rp >= 0 ? '+' : '') + (r.cp - r.rp).toFixed(1)}</td></tr>`).join('');
+}
+$('cmpCsv').addEventListener('click', () => { if (!cmp.rows) return; const rows = [['current_Da', 'reference_Da', 'delta_mass_Da', 'current_area_pct', 'reference_area_pct', 'change_points']]; cmp.rows.forEach(r => rows.push([Number.isFinite(r.cur) ? r.cur.toFixed(3) : '', Number.isFinite(r.ref) ? r.ref.toFixed(3) : '', Number.isFinite(r.d) ? r.d.toFixed(3) : '', r.cp.toFixed(2), r.rp.toFixed(2), (r.cp - r.rp).toFixed(2)])); const t = csv(rows); save(`${base()}_comparison_${stamp()}.csv`, t, t); });
+function pinRef() {
+  if (!st.res) return note('Run a deconvolution first.');
+  cmp.ref = { name: st.name, mass: Float64Array.from(st.res.mass), S100: Float64Array.from(st.S100), peaks: st.peaks.map(q => ({ avg: q.avg, pct: q.pct, height: q.height })) };
+  renderCmp(); drawMass(true); note('Pinned as reference. Load and run another spectrum to compare.');
+}
 for (const id of ['pThr', 'pWin', 'pFrac']) $(id).addEventListener('change', () => { pick(); drawMass(true); drawMz(true); });
-$('theo').addEventListener('input', () => { assign(); renderTable(); renderKpis(); drawMass(true); });
+$('theo').addEventListener('input', () => { reassign(); });
 $('estBtn').addEventListener('click', () => estimate(false));
 
 // ---------- exports ----------
@@ -1789,11 +2218,10 @@ function mzCSV() {
 function ticCSV() { const rows = [['scan', 'rt_min', 'tic', 'tic_pct']]; rawState.ms1.forEach((e, i) => rows.push([e.scan, e.rt.toFixed(5), e.tic.toExponential(6), rawState.tic[i].toFixed(4)])); return csv(rows); }
 function massCSV() { const r = st.res, rows = [['mass_Da', 'intensity_pct']]; for (let j = 0; j < r.B; j++) rows.push([r.mass[j].toFixed(3), st.S100[j].toFixed(5)]); return csv(rows); }
 function mapCSV() { const r = st.res, p = st.params, rows = [['mass_Da', ...Array.from({ length: r.Z }, (_, i) => 'z' + (p.zMin + i))]]; for (let j = 0; j < r.B; j++) { const row = [r.mass[j].toFixed(3)]; for (let zi = 0; zi < r.Z; zi++) row.push(r.F[zi * r.B + j].toExponential(4)); rows.push(row); } return csv(rows); }
-function peaksRows() {
-  const theo = +$('theo').value;
-  const rows = [['peak', 'average_mass_Da', 'apex_mass_Da', 'delta_theo_Da', 'delta_ppm', 'height_pct', 'area_pct', 'fwhm_Da', 'window_lo_Da', 'window_hi_Da', 'charges', 'reference_mass_Da', 'delta_ref_Da', 'possible_assignments', 'note']];
+function peaksRows(peaks = st.peaks, theo = +$('theo').value) {
+  const rows = [['peak', 'average_mass_Da', 'sd_over_charge_states_Da', 'n_charge_states', 'monoisotopic_Da', 'mono_sd_Da', 'mono_n', 'apex_mass_Da', 'delta_theo_Da', 'delta_ppm', 'height_pct', 'area_pct', 'fwhm_Da', 'window_lo_Da', 'window_hi_Da', 'charges', 'reference_mass_Da', 'delta_ref_Da', 'possible_assignments', 'note']];
   const qq = s => '"' + String(s).replace(/"/g, "'") + '"';
-  st.peaks.forEach((q, i) => { const dd = theo > 0 ? q.avg - theo : NaN; rows.push([i + 1, q.avg.toFixed(3), q.apex.toFixed(3), Number.isFinite(dd) ? dd.toFixed(3) : '', Number.isFinite(dd) ? (dd / theo * 1e6).toFixed(2) : '', q.height.toFixed(2), q.pct.toFixed(2), q.fwhm.toFixed(2), q.lo.toFixed(2), q.hi.toFixed(2), qq(q.zText), q.mod ? q.mod.ref.toFixed(3) : '', q.mod ? q.mod.delta.toFixed(3) : '', qq(q.mod ? modText(q.mod) : ''), qq(q.flag)]); });
+  peaks.forEach((q, i) => { const dd = theo > 0 ? q.avg - theo : NaN; const mf = q.monoFit; rows.push([i + 1, q.avg.toFixed(3), q.zm && q.zm.n > 1 ? q.zm.sd.toFixed(3) : '', q.zm ? q.zm.n : '', Number.isFinite(q.mono) ? q.mono.toFixed(5) : '', mf && mf.n > 1 ? mf.sd.toFixed(5) : '', mf ? mf.n : '', q.apex.toFixed(3), Number.isFinite(dd) ? dd.toFixed(3) : '', Number.isFinite(dd) ? (dd / theo * 1e6).toFixed(2) : '', q.height.toFixed(2), q.pct.toFixed(2), q.fwhm.toFixed(2), q.lo.toFixed(2), q.hi.toFixed(2), qq(q.zText), q.mod ? q.mod.ref.toFixed(3) : '', q.mod ? q.mod.delta.toFixed(3) : '', qq(q.mod ? modText(q.mod) : ''), qq(q.flag)]); });
   return rows;
 }
 function paramsObj() { const { p } = readParams(); return { tool: 'Intact Protein Mass Analyser (charge-smoothed Richardson-Lucy deconvolution)', exported: new Date().toString(), spectrum: st.name, preprocessing: preOpts(p.gridStep), deconvolution: p, peaks: { min_height_pct: +$('pThr').value, window_Da: +$('pWin').value, centroid_cutoff_pct: +$('pFrac').value, theoretical_Da: +$('theo').value || null }, sequence: cleanSeq($('seq').value) || null, sequence_options: { met: $('seqMet').value, disulfides: $('seqSS').value, protease: $('seqProt').value, truncation: $('seqTrunc').checked, misincorporation: [...$('misAA').querySelectorAll('input:checked')].map(i => i.dataset.aa), ncaa: [...$('ncaaSites').querySelectorAll('select')].map(s => s.value.split('|').slice(1).join('|') || null) }, expected_mass_Da: seqState.species[0] ? +seqState.species[0].mass.toFixed(3) : null, proton_mass: PROTON, result: st.res ? { iterations: st.res.iter, r2: st.res.r2, seconds: st.time } : null }; }
@@ -1803,6 +2231,8 @@ document.querySelectorAll('.tools[data-plot]').forEach(tb => tb.addEventListener
   const which = tb.dataset.plot, a = b.dataset.a, P = which === 'mz' ? mzP : which === 'mass' ? massP : which === 'tic' ? ticP : null;
   if (P && !P.d) return note('Nothing to show yet.');
   if (which === 'map' && !st.res) return note('Run a deconvolution first.');
+  if (a === 'pin') return pinRef();
+  if (a === 'unpin') { cmp.ref = null; renderCmp(); drawMass(true); return note('Reference cleared.'); }
   if (a === 'in') return P.zoom(0.6);
   if (a === 'out') return P.zoom(1 / 0.6);
   if (a === 'reset') return P.reset();
@@ -1819,8 +2249,173 @@ $('pkCsv').addEventListener('click', () => { if (!st.peaks.length) return note('
 $('pkCopy').addEventListener('click', async () => { if (!st.peaks.length) return note('No peaks yet.'); const t = peaksRows().map(r => r.map(v => String(v).replace(/"/g, '')).join('\t')).join('\n'); try { await navigator.clipboard.writeText(t); note('Peak table copied (tab-separated; pastes into Excel).'); } catch { note('The clipboard was refused in this view.'); } });
 $('saveP').addEventListener('click', () => { const t = JSON.stringify(paramsObj(), null, 2); save(`${base()}_parameters_${stamp()}.json`, t, t); });
 
+// ---------- session save / load ----------
+function collectInputs() {
+  const o = {};
+  document.querySelectorAll('aside input[id], aside select[id], aside textarea[id], #rt0, #rt1').forEach(el => { if (el.type === 'file' || el.id === 'paste') return; o[el.id] = el.type === 'checkbox' ? el.checked : el.value; });
+  o._cats = Object.fromEntries([...document.querySelectorAll('#modCats input')].map(i => [i.dataset.cat, i.checked]));
+  o._mis = Object.fromEntries([...document.querySelectorAll('#misAA input')].map(i => [i.dataset.aa, i.checked]));
+  o._ncaa = [...document.querySelectorAll('#ncaaSites select')].map(x => x.value);
+  return o;
+}
+function applyInputs(o) {
+  for (const [id, v] of Object.entries(o)) { if (id[0] === '_') continue; const el = $(id); if (!el || el.type === 'file') continue; if (el.type === 'checkbox') el.checked = !!v; else el.value = v; }
+  document.querySelectorAll('#modCats input').forEach(i => { if (o._cats && i.dataset.cat in o._cats) i.checked = o._cats[i.dataset.cat]; });
+  document.querySelectorAll('#misAA input').forEach(i => { if (o._mis && i.dataset.aa in o._mis) i.checked = o._mis[i.dataset.aa]; });
+}
+$('sessSave').addEventListener('click', () => {
+  if (!st.raw) return note('Load a spectrum first: a session stores the spectrum together with every setting.');
+  const sess = { format: 'promass-ipma-session', version: 1, saved: new Date().toString(), name: st.name, inputs: collectInputs(), rerun: !!st.res,
+    spectrum: { n: st.raw.mz.length, mz: b64enc(Float64Array.from(st.raw.mz)), y: b64enc(Float32Array.from(st.raw.y)) },
+    rawSource: rawState.file ? { file: rawState.file.name } : null, selectedPeak: st.sel,
+    reference: cmp.ref ? { name: cmp.ref.name, mass: b64enc(Float64Array.from(cmp.ref.mass)), S100: b64enc(Float32Array.from(cmp.ref.S100)), peaks: cmp.ref.peaks } : null,
+    results_summary: st.res ? { r2: st.res.r2, iterations: st.res.iter, peaks: st.peaks.map(q => ({ avg: q.avg, sd: q.zm && q.zm.sd, mono: q.mono, area_pct: q.pct, assignment: q.mod ? modText(q.mod) : '' })) } : null };
+  const t = JSON.stringify(sess);
+  save(`${base()}_session_${stamp()}.json`, t);
+});
+$('sessLoadBtn').addEventListener('click', () => $('sessLoad').click());
+$('sessLoad').addEventListener('change', async e => { const f = e.target.files[0]; if (!f) return; try { await loadSession(JSON.parse(await f.text()), f.name); } catch (err) { setStatus('Could not load session: ' + (err.message || err), true); } e.target.value = ''; });
+async function loadSession(sess, fname) {
+  if (!sess || sess.format !== 'promass-ipma-session') throw new Error('not a ProMass + IPMA session file');
+  applyInputs(sess.inputs);
+  updateSeq();
+  const sel = [...document.querySelectorAll('#ncaaSites select')]; (sess.inputs._ncaa || []).forEach((v, k) => { if (sel[k]) sel[k].value = v; });
+  updateSeq();
+  const sp = { mz: b64dec(sess.spectrum.mz, Float64Array), y: Float64Array.from(b64dec(sess.spectrum.y, Float32Array)) };
+  rawState.raw = null; rawState.file = null; $('ticPanel').hidden = true;
+  loadData(sp, sess.name);
+  applyInputs(sess.inputs); updateSeq(); refreshDisp();
+  if (sess.reference) cmp.ref = { name: sess.reference.name, mass: b64dec(sess.reference.mass, Float64Array), S100: Float64Array.from(b64dec(sess.reference.S100, Float32Array)), peaks: sess.reference.peaks };
+  setStatus(`Session ${fname} loaded (saved ${sess.saved}).` + (sess.rerun ? ' Re-running the deconvolution with the saved settings…' : ''));
+  if (sess.rerun) { await runDeconv(); if (sess.selectedPeak >= 0 && sess.selectedPeak < st.peaks.length) selectPeak(sess.selectedPeak); }
+}
+
+// ---------- report ----------
+function buildReport() {
+  const P = st.peaks, q = P[st.sel], ui = readUI(), sp = seqState.species, now = new Date();
+  const css = 'body{font:14px/1.5 Arial,Helvetica,sans-serif;color:#111;max-width:1000px;margin:24px auto;padding:0 20px}h1{font-size:24px;margin:0 0 4px}h2{font-size:17px;margin:26px 0 8px;border-bottom:1px solid #ccc;padding-bottom:3px}table{border-collapse:collapse;width:100%;font-size:12.5px}th,td{border-bottom:1px solid #ddd;padding:4px 6px;text-align:right;vertical-align:top}th:first-child,td:first-child{text-align:left}td.l,th.l{text-align:left}.k{display:flex;flex-wrap:wrap;gap:8px 28px}.k b{font-size:20px;display:block}.mut{color:#555}.bar{display:grid;grid-template-columns:16em 1fr 4em;gap:8px;align-items:center;margin:2px 0}.bar i{display:block;height:10px;background:#00a862}svg{max-width:100%;height:auto}pre{white-space:pre-wrap;font-size:11.5px;background:#f6f6f6;padding:8px}@media print{h2{break-after:avoid}table,svg{break-inside:avoid}}';
+  const e = esc, rows = [];
+  rows.push(`<h1>Intact protein MS report</h1><div class="mut">${e(now.toString())} · ProMass + IPMA</div>`);
+  rows.push(`<h2>Sample</h2><div>${e(st.name || '')}</div>`);
+  if (q) rows.push(`<h2>Summary</h2><div class="k"><div><b>${fmt(q.avg, 2)}${q.zm && q.zm.n > 1 ? ' ± ' + q.zm.sd.toFixed(2) : ''} Da</b><span class="mut">average mass (main peak; SD over ${q.zm ? q.zm.n : 0} charge states)</span></div>${Number.isFinite(q.mono) ? `<div><b>${fmt(q.mono, 4)}${q.monoFit.n > 1 ? ' ± ' + q.monoFit.sd.toFixed(4) : ''} Da</b><span class="mut">monoisotopic (${q.monoFit.n} charge states)</span></div>` : ''}${sp.length ? `<div><b>${fmt(sp[0].mass, 2)} Da</b><span class="mut">expected (${e(sp[0].label)})${sp[0].mono ? ', mono ' + fmt(sp[0].mono, 4) : ''}</span></div>` : ''}<div><b>${st.res.r2.toFixed(4)}</b><span class="mut">fit R²</span></div></div>`);
+  if (sp.length) {
+    const seq = cleanSeq($('seq').value);
+    rows.push(`<h2>Sequence and expected species</h2><pre>${e(seq.replace(/(.{10})/g, '$1 ').replace(/(.{55})/g, '$1\n'))}</pre><div class="mut">${e($('seqInfo').textContent)}</div><table><tr><th>#</th><th class="l">Species</th><th>Average (Da)</th><th>Mono (Da)</th></tr>${sp.slice(0, 15).map((s, i) => `<tr><td>${i + 1}</td><td class="l">${e(s.label)}${s.main ? ' (expected)' : ''}</td><td>${fmt(s.mass, 2)}</td><td>${s.mono ? fmt(s.mono, 4) : '–'}</td></tr>`).join('')}</table>${sp.length > 15 ? `<div class="mut">${sp.length - 15} more species not shown.</div>` : ''}`);
+  }
+  rows.push(`<h2>Deconvolved mass spectrum</h2>${massP.exportSVG(1000, 600)}`);
+  rows.push(`<h2>m/z spectrum</h2>${mzP.exportSVG(1000, 600)}`);
+  rows.push(`<h2>Peaks</h2><table><tr><th>#</th><th>Average (Da)</th><th>± SD (n)</th><th>Mono (Da)</th><th>Area %</th><th>Charges</th><th class="l">Assignment</th></tr>${P.map((p, i) => `<tr><td>${i + 1}</td><td>${fmt(p.avg, 2)}</td><td>${sdTxt(p)}</td><td>${Number.isFinite(p.mono) ? fmt(p.mono, 4) : '–'}</td><td>${p.pct.toFixed(1)}</td><td>${e(p.zText)}</td><td class="l">${p.mod ? e(modText(p.mod)) : '–'}${p.flag ? '<br><span class="mut">' + e(p.flag) + '</span>' : ''}</td></tr>`).join('')}</table>`);
+  if (st.comp && st.comp.length) rows.push(`<h2>Composition (from peak areas)</h2>${st.comp.map(g => `<div><b>${e(g.title)}</b>${g.rows.map(r => `<div class="bar"><span>${e(r.label)}</span><span><i style="width:${r.pct.toFixed(1)}%"></i></span><span>${r.pct.toFixed(1)}%</span></div>`).join('')}</div>`).join('')}<div class="mut">Assumes equal ionisation and detection of all species (semi-quantitative).</div>`);
+  if (q && q.zm && q.zm.rows.length) rows.push(`<h2>Charge-state masses (peak ${st.sel + 1})</h2><table><tr><th>z</th><th>m/z centroid</th><th>Mass (Da)</th><th>Rel. intensity</th><th>Used</th></tr>${q.zm.rows.slice().sort((a, b) => a.z - b.z).map(r => `<tr><td>${r.z}</td><td>${r.mz.toFixed(4)}</td><td>${fmt(r.mass, 2)}</td><td>${(r.rel * 100).toFixed(0)}%</td><td>${r.weak ? 'weak' : r.out ? 'outlier' : 'yes'}</td></tr>`).join('')}</table>`);
+  if (cmp.ref && cmp.rows) rows.push(`<h2>Comparison with ${e(cmp.ref.name)}</h2><table><tr><th>Current (Da)</th><th>Reference (Da)</th><th>Δ (Da)</th><th>Current %</th><th>Reference %</th></tr>${cmp.rows.map(r => `<tr><td>${Number.isFinite(r.cur) ? fmt(r.cur, 2) : 'absent'}</td><td>${Number.isFinite(r.ref) ? fmt(r.ref, 2) : 'absent'}</td><td>${Number.isFinite(r.d) ? r.d.toFixed(2) : '–'}</td><td>${r.cp.toFixed(1)}</td><td>${r.rp.toFixed(1)}</td></tr>`).join('')}</table>`);
+  rows.push(`<h2>Parameters</h2><pre>${e(JSON.stringify(paramsObj(), null, 2))}</pre>`);
+  rows.push(`<h2>Notes</h2><div class="mut">Average masses from charge-smoothed Richardson–Lucy deconvolution; average mass = intensity-weighted centroid of the deconvolved peak; SD from independent per-charge-state centroids. Assignments from intact mass are hypotheses: isobaric alternatives cannot be distinguished without MS/MS or orthogonal data.</div>`);
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Intact protein MS report · ${e(st.name || '')}</title><style>${css}</style></head><body>${rows.join('\n')}</body></html>`;
+}
+$('reportBtn').addEventListener('click', () => { if (!st.res) return note('Run a deconvolution first.'); const html = buildReport(); save(`${base()}_report_${stamp()}.html`, html); });
+
+// ---------- batch ----------
+const batch = { files: [], rows: [], stop: false, running: false };
+function ms1Of(raw, prm) {
+  const ms1 = raw.index.filter((e, i) => { const p = prm[i]; const ms = p ? p['Master Scan Number'] : undefined; return !(typeof ms === 'number' && ms > 0); });
+  const key = e => e.low.toFixed(1) + '-' + e.high.toFixed(1), cnt = {};
+  for (const e of ms1) cnt[key(e)] = (cnt[key(e)] || 0) + 1;
+  const dom = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
+  return ms1.filter(e => key(e) === dom);
+}
+function autoWindow(ms1) {
+  let k = 0; for (let i = 1; i < ms1.length; i++) if (ms1[i].tic > ms1[k].tic) k = i;
+  let l = k, r = k; while (l > 0 && ms1[l - 1].tic >= ms1[k].tic / 2) l--; while (r < ms1.length - 1 && ms1[r + 1].tic >= ms1[k].tic / 2) r++;
+  return [ms1[l].rt, ms1[r].rt];
+}
+function prepFor(sp) { // pre-smoothing and peak FWHM, as the main view would choose them
+  const native = medianSpacing(sp.mz), span = sp.mz[sp.mz.length - 1] - sp.mz[0], step = Math.max(native, span / 1.5e6);
+  let smooth = +$('smooth').value || 0;
+  if (smooth === 0) { const e0 = estimateFWHM(...Object.values(preprocess(sp.mz, sp.y, { step, smoothFWHM: 0, baselineWidth: 0 })).slice(0, 2)); if (e0.fwhm < 0.6) smooth = 0.3; }
+  const pp = preprocess(sp.mz, sp.y, { step, smoothFWHM: smooth, baselineWidth: +$('base').value || 0 });
+  return { native, smooth, fwhm: estimateFWHM(pp.x, pp.y).fwhm };
+}
+function onBatchFiles(list) { batch.files = [...list].filter(f => /\.raw$/i.test(f.name)).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })); $('batchRun').disabled = !batch.files.length; $('batchInfo').textContent = batch.files.length ? `${batch.files.length} .raw file(s) selected. Uses the current pre-processing, deconvolution, peak, sequence and modification settings for every file.` : 'No .raw files in the selection.'; }
+$('batchFiles').addEventListener('change', e => onBatchFiles(e.target.files));
+$('batchDir').addEventListener('change', e => onBatchFiles(e.target.files));
+$('batchStop').addEventListener('click', () => { batch.stop = true; });
+$('batchRun').addEventListener('click', async () => {
+  if (batch.running || !batch.files.length) return;
+  const { p: p0, errs } = readParams(); if (errs.length) return setStatus(errs.join(' '), true);
+  batch.running = true; batch.stop = false; batch.rows = []; $('batchRun').disabled = true; $('batchStop').disabled = false; $('batchPanel').hidden = false; renderBatch();
+  const ui = readUI(), mode = $('batchRT').value, fixed = [Math.min(+$('rt0').value, +$('rt1').value), Math.max(+$('rt0').value, +$('rt1').value)];
+  for (let fi = 0; fi < batch.files.length && !batch.stop; fi++) {
+    const f = batch.files[fi], row = { file: f.name, status: 'running' }; batch.rows.push(row); renderBatch();
+    const pre = `File ${fi + 1} / ${batch.files.length} (${f.name})`;
+    try {
+      setStatus(pre + ': reading…'); await tick();
+      const raw = await openRaw(f); const prm = await raw.allParams(); const ms1 = ms1Of(raw, prm);
+      if (!ms1.length) throw new Error('no MS1 scans');
+      const win = mode === 'fixed' && fixed[1] > fixed[0] ? fixed : autoWindow(ms1);
+      const scans = ms1.filter(e => e.rt >= win[0] && e.rt <= win[1]); if (!scans.length) throw new Error('no MS1 scans in the RT window');
+      const sp = await averageScans(raw, scans.map(e => e.scan));
+      const pr = prepFor(sp);
+      const p = { ...p0, fwhm: pr.fwhm, gridStep: ($('gstep').value.trim().toLowerCase() === 'auto' || !$('gstep').value.trim()) ? Math.max(pr.native, pr.fwhm / 8) : +$('gstep').value };
+      const pre0 = { mzMin: 0, mzMax: 0, step: p.gridStep, smoothFWHM: pr.smooth, baselineWidth: +$('base').value || 0 };
+      const out = await deconvolve(sp, p, pre0, (d, n, eta) => { $('prog').style.width = ((fi + d / n) / batch.files.length * 100).toFixed(1) + '%'; setStatus(`${pre}: iteration ${d} / ${n}`); }, () => batch.stop);
+      const an = analysePeaks(out.res, out.pre, p, sp, ui);
+      let mx = 0; for (const v of out.res.S) if (v > mx) mx = v;
+      const main = an.peaks.reduce((a, q) => !a || q.height > a.height ? q : a, null);
+      Object.assign(row, { status: 'done', rt: win, nScans: scans.length, scanRange: [scans[0].scan, scans[scans.length - 1].scan], sp: { mz: sp.mz, y: Float32Array.from(sp.y) }, smooth: pr.smooth, fwhm: pr.fwhm, p, mass: out.res.mass, S100: out.res.S.map(v => v / (mx || 1) * 100), r2: out.res.r2, peaks: an.peaks, main, comp: composition(an.peaks), species: ui.species });
+    } catch (err) { row.status = 'error'; row.error = err.message || String(err); }
+    renderBatch();
+  }
+  batch.running = false; $('batchRun').disabled = false; $('batchStop').disabled = true; $('prog').style.width = '0%';
+  setStatus(`Batch ${batch.stop ? 'stopped' : 'finished'}: ${batch.rows.filter(r => r.status === 'done').length} of ${batch.files.length} files analysed.`);
+});
+function compSummary(row) { const g = (row.comp || []).find(x => x.title === 'ncAA site') || (row.comp || []).find(x => x.title === 'Modification'); return g ? g.rows.map(r => `${r.label} ${r.pct.toFixed(0)}%`).join(', ') : ''; }
+function renderBatch() {
+  $('batchBody').innerHTML = batch.rows.map((r, i) => {
+    if (r.status !== 'done') return `<tr><td>${esc(r.file)}</td><td colspan="10" style="text-align:left">${r.status === 'error' ? 'Error: ' + esc(r.error) : 'Running…'}</td></tr>`;
+    const m = r.main, exp = r.species && r.species[0], tm = m ? topMatch(m) : null;
+    return `<tr data-b="${i}"><td>${esc(r.file)}</td><td>${r.rt[0].toFixed(2)}–${r.rt[1].toFixed(2)}</td><td>${r.nScans}</td><td><b>${m ? fmt(m.avg, 2) : '–'}</b></td><td>${m && m.zm && m.zm.n > 1 ? m.zm.sd.toFixed(2) : '–'}</td><td>${m && Number.isFinite(m.mono) ? fmt(m.mono, 4) : '–'}</td><td>${m && exp ? (m.avg - exp.mass >= 0 ? '+' : '') + (m.avg - exp.mass).toFixed(2) : '–'}</td><td>${tm ? esc(tm.text) : '–'}</td><td>${esc(compSummary(r))}</td><td>${r.r2.toFixed(3)}</td><td>${r.peaks.length}</td></tr>`;
+  }).join('');
+}
+$('batchBody').addEventListener('click', async e => {
+  const tr = e.target.closest('tr[data-b]'); if (!tr) return; const r = batch.rows[+tr.dataset.b]; if (!r || r.status !== 'done') return;
+  rawState.raw = null; rawState.file = null; $('ticPanel').hidden = true;
+  $('smooth').value = r.smooth; loadData({ mz: r.sp.mz, y: Float64Array.from(r.sp.y) }, `${r.file} · scans ${r.scanRange[0]}–${r.scanRange[1]} · RT ${r.rt[0].toFixed(2)}–${r.rt[1].toFixed(2)} min (${r.nScans} averaged)`);
+  $('fwhm').value = +r.fwhm.toPrecision(3);
+  window.scrollTo({ top: 0, behavior: 'smooth' }); await runDeconv();
+});
+function batchSummaryRows() {
+  const rows = [['file', 'rt_start_min', 'rt_end_min', 'n_scans', 'first_scan', 'last_scan', 'main_average_mass_Da', 'sd_Da', 'n_charge_states', 'main_mono_Da', 'expected_Da', 'delta_expected_Da', 'top_assignment', 'composition', 'r2', 'n_peaks', 'all_peaks_avg_Da_area_pct', 'status']];
+  const qq = s => '"' + String(s).replace(/"/g, "'") + '"';
+  for (const r of batch.rows) {
+    if (r.status !== 'done') { rows.push([qq(r.file), '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', qq(r.error || r.status)]); continue; }
+    const m = r.main, exp = r.species && r.species[0], tm = m ? topMatch(m) : null;
+    rows.push([qq(r.file), r.rt[0].toFixed(3), r.rt[1].toFixed(3), r.nScans, r.scanRange[0], r.scanRange[1], m ? m.avg.toFixed(3) : '', m && m.zm && m.zm.n > 1 ? m.zm.sd.toFixed(3) : '', m && m.zm ? m.zm.n : '', m && Number.isFinite(m.mono) ? m.mono.toFixed(5) : '', exp ? exp.mass.toFixed(3) : '', m && exp ? (m.avg - exp.mass).toFixed(3) : '', qq(tm ? tm.text : ''), qq(compSummary(r)), r.r2.toFixed(4), r.peaks.length, qq(r.peaks.map(q => q.avg.toFixed(2) + ' (' + q.pct.toFixed(1) + '%)').join('; ')), 'ok']);
+  }
+  return rows;
+}
+$('batchCsv').addEventListener('click', () => { if (!batch.rows.length) return; const t = csv(batchSummaryRows()); save(`batch_summary_${stamp()}.csv`, t, t); });
+$('batchZip').addEventListener('click', async () => {
+  const done = batch.rows.filter(r => r.status === 'done'); if (!done.length) return note('No finished batch results.');
+  setStatus('Building ZIP…'); await tick();
+  const files = [{ name: 'batch_summary.csv', data: csv(batchSummaryRows()) }];
+  const tmpSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), tp = new Plot(tmpSvg, { id: 'bz', journal: isJournal });
+  for (const r of done) {
+    const stem = r.file.replace(/\.raw$/i, '').replace(/[^A-Za-z0-9 _.-]+/g, '_');
+    files.push({ name: `${stem}/peaks.csv`, data: csv(peaksRows(r.peaks, r.species && r.species[0] ? r.species[0].mass : +$('theo').value)) });
+    const mrows = [['mass_Da', 'intensity_pct']]; for (let j = 0; j < r.mass.length; j++) mrows.push([r.mass[j].toFixed(3), r.S100[j].toFixed(5)]);
+    files.push({ name: `${stem}/mass_spectrum.csv`, data: csv(mrows) });
+    const labels = r.peaks.map(q => ({ x: q.apex, y: q.height, t: ($('figLabel').value === 'apex' ? q.apex : q.avg).toFixed(2), sub: $('modAnnot').checked && q.mod && !q.mod.isRef && q.mod.matches.length ? shortMod(q.mod) : '' }));
+    const lo = Math.min(...r.peaks.map(q => q.lo)), hi = Math.max(...r.peaks.map(q => q.hi)), pad = Math.max(50, (hi - lo) * 0.25);
+    tp.set({ series: [{ x: r.mass, y: r.S100, c: 'ink', w: 1.3 }], labels, regions: [], xmin: r.mass[0], xmax: r.mass[r.mass.length - 1], xlabel: 'Mass (Da)', jx: 'Mass/Da', ylabel: 'Relative intensity (%)', xname: 'Mass', xdec: 1 });
+    if (r.peaks.length) tp.setRange(lo - pad, hi + pad);
+    const svg = tp.exportSVG(1000, 600); files.push({ name: `${stem}/mass_spectrum.svg`, data: svg });
+    try { const png = await pngFrom(svg, 1000, 600); files.push({ name: `${stem}/mass_spectrum.png`, data: new Uint8Array(await png.arrayBuffer()) }); } catch {}
+  }
+  save(`batch_results_${stamp()}.zip`, makeZip(files));
+});
+
 // ---------- remember inputs ----------
-const KEEP = ['seq', 'seqMet', 'seqSS', 'seqProt', 'ncaaCustom', 'smooth', 'base', 'gstep', 'mMin', 'mMax', 'mStep', 'iters', 'zMin', 'zMax', 'fwhm', 'beta', 'thresh', 'pThr', 'pWin', 'pFrac', 'theo', 'figStyle', 'figLabel', 'modRef', 'modTol', 'modDepth', 'modTop', 'modCustom'];
+const KEEP = ['monoAn', 'monoTol', 'cmpMode', 'batchRT', 'seq', 'seqMet', 'seqSS', 'seqProt', 'ncaaCustom', 'smooth', 'base', 'gstep', 'mMin', 'mMax', 'mStep', 'iters', 'zMin', 'zMax', 'fwhm', 'beta', 'thresh', 'pThr', 'pWin', 'pFrac', 'theo', 'figStyle', 'figLabel', 'modRef', 'modTol', 'modDepth', 'modTop', 'modCustom'];
 try { const s = JSON.parse(localStorage.getItem('deconv-inputs') || '{}'); for (const k of KEEP) if (s[k] != null) $(k).value = s[k]; } catch {}
 document.addEventListener('change', () => { try { const s = {}; for (const k of KEEP) s[k] = $(k).value; localStorage.setItem('deconv-inputs', JSON.stringify(s)); } catch {} });
 
