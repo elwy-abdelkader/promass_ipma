@@ -90,6 +90,10 @@ label.chk input{width:18px;height:18px;accent-color:var(--acc)}
     <div class="row"><label>Protease / tag removal<select id="seqProt"><option value="none">None</option><option value="TEV">TEV (ENLYFQ↓G)</option><option value="HRV3C">HRV 3C (LEVLFQ↓GP)</option><option value="thrombin">Thrombin (LVPR↓GS)</option><option value="FXa">Factor Xa (IEGR↓)</option><option value="EK">Enterokinase (DDDDK↓)</option></select><span class="h">product = fragment without His₆</span></label>
       <label class="chk" style="align-self:end"><input type="checkbox" id="seqTrunc" checked> Truncation at ncAA site</label></div>
     <div><span class="note">Misincorporation at ncAA sites:</span><div class="cats" id="misAA"></div></div>
+    <div class="row"><label>Chromophore (fluorescent proteins)<select id="chromType"><option value="none">None</option><option value="gfp">GFP-type: −H₂O −2H (−20.03 Da)</option><option value="red">Red, DsRed/mCherry-type: −H₂O −4H (−22.05 Da)</option><option value="custom">Custom shift</option></select></label>
+      <label>Triad position<input type="number" id="chromPos" min="1" step="1" placeholder="auto"><span class="h">first residue of x-Y-G; blank = auto</span></label></div>
+    <div class="row" id="chromExtra"><label id="chromCustomL" hidden>Custom shift (Da or formula)<input type="text" id="chromCustom" placeholder="-20.03 or H-4O-1"></label>
+      <label class="chk" id="chromFragL" hidden><input type="checkbox" id="chromFrag" checked> Acylimine hydrolysis fragments</label></div>
     <details><summary class="note" style="cursor:pointer">Custom ncAAs (name, free amino-acid MW)</summary><textarea id="ncaaCustom" placeholder="MyAzide, 220.23"></textarea></details>
   </div></details>
 
@@ -1208,6 +1212,34 @@ const PROTEASES = {
 };
 const METAP_SMALL = new Set(['G', 'A', 'S', 'T', 'C', 'P', 'V']); // E. coli MetAP removes Met when residue 2 is small
 
+// Chromophore maturation of GFP-like proteins (deltas relative to the unmodified sequence).
+const CHROM_STATES = {
+  immature: { lab: 'immature chromophore', sh: 'immature chrom.', df: {}, d: 0 },
+  dehydrated: { lab: 'chromophore cyclised + dehydrated, not oxidised (−H₂O)', sh: '−H₂O chrom.', df: { H: -2, O: -1 }, d: -18.0153 },
+  green: { lab: 'mature green chromophore (−H₂O −2H)', sh: 'green chrom.', df: { H: -4, O: -1 }, d: -20.0312 },
+  red: { lab: 'mature red chromophore (−H₂O −4H)', sh: 'red chrom.', df: { H: -6, O: -1 }, d: -22.0471 }
+};
+// first residue (0-based) of the chromophore triad: x-[Y/W/H/F/X]-G closest to GFP position 65
+function findChromophore(seq) {
+  let best = -1, bd = Infinity;
+  for (let i = 0; i + 2 < seq.length; i++) if ('YWHFX'.includes(seq[i + 1]) && seq[i + 2] === 'G') { const d = Math.abs(i + 1 - 65); if (d < bd) { bd = d; best = i; } }
+  return best;
+}
+function chromophoreSetup(seq, c) {
+  if (!c || c.type === 'none') return null;
+  const pos = c.pos > 0 ? c.pos - 1 : findChromophore(seq);
+  if (pos < 0 || pos + 2 >= seq.length) return { pos: -1, states: [null], err: 'no chromophore triad (x-Y/W/H/F-G) found; enter its position' };
+  let states;
+  const mk = (k, dev) => ({ ...CHROM_STATES[k], state: k, dev });
+  if (c.type === 'gfp') states = [mk('green', 0), mk('dehydrated', 1), mk('immature', 1)];
+  else if (c.type === 'red') states = [mk('red', 0), mk('green', 1), mk('dehydrated', 1), mk('immature', 1)];
+  else {
+    let df = null, d = +c.custom;
+    if (!Number.isFinite(d)) { try { df = parseFormula(String(c.custom)); d = fAvg(df); } catch { return { pos, states: [null], err: 'custom shift must be a number (Da) or a formula such as H-4O-1' }; } }
+    states = [{ lab: `mature chromophore (${d >= 0 ? '+' : ''}${d.toFixed(3)} Da)`, sh: '', df, d, state: 'custom', dev: 0 }, mk('immature', 1)];
+  }
+  return { pos, states, frag: c.type === 'red' && c.frag !== false, triad: seq.slice(pos, pos + 3) };
+}
 function cleanSeq(raw) { return String(raw || '').toUpperCase().replace(/[^A-Z]/g, ''); }
 function checkSeq(seq) { for (let i = 0; i < seq.length; i++) { const a = seq[i]; if (a !== 'X' && !(a in RES)) return { pos: i + 1, a }; } return null; }
 
@@ -1225,6 +1257,7 @@ function buildSpecies(seq, opt) {
   });
   const out = [];
   const pr = PROTEASES[opt.protease] || null;
+  const chrom = chromophoreSetup(seq, opt.chrom);
   const stateOf = assign => { const t = assign.find(a => a.k === 'trunc'); if (t) return 'truncated'; const m = assign.filter(a => a.k === 'mis'); return m.length ? 'mis:' + m.map(a => a.a).join('+') : 'incorporated'; };
   function emit(assign) {
     // build chain as array of {m, c} (mass, letter)
@@ -1234,10 +1267,10 @@ function buildSpecies(seq, opt) {
       if (si >= 0) {
         const a = assign[si];
         if (a.k === 'trunc') { truncAt = si; label.push(`truncated at X${si + 1} (residues 1–${i})`); short.push(`trunc@X${si + 1}`); dev += 1; break; }
-        if (a.k === 'mis') { chain.push({ m: RES[a.a], c: a.a, f: RESF[a.a] }); label.push(`${a.a} at X${si + 1}`); short.push(`${a.a}@X${si + 1}`); dev += 1; continue; }
-        chain.push({ m: opt.ncaa[si].mw - H2O_AVG, c: 'X', f: opt.ncaa[si].f || null }); continue;
+        if (a.k === 'mis') { chain.push({ m: RES[a.a], c: a.a, f: RESF[a.a], i }); label.push(`${a.a} at X${si + 1}`); short.push(`${a.a}@X${si + 1}`); dev += 1; continue; }
+        chain.push({ m: opt.ncaa[si].mw - H2O_AVG, c: 'X', f: opt.ncaa[si].f || null, i }); continue;
       }
-      chain.push({ m: RES[seq[i]], c: seq[i], f: RESF[seq[i]] });
+      chain.push({ m: RES[seq[i]], c: seq[i], f: RESF[seq[i]], i });
     }
     if (!chain.length) return;
     const variantsCleave = [{ ch: chain, lab: null, sh: null, d: 0, ntermNative: true }];
@@ -1270,14 +1303,33 @@ function buildSpecies(seq, opt) {
       } else mets.push({ d: 0, df: {}, lab: null, sh: null, dev: 0, state: null });
       let cys = 0; for (const c of str) if (c === 'C') cys++;
       const maxSS = Math.floor(cys / 2);
-      for (const mt of mets) for (let ss = 0; ss <= maxSS; ss++) {
+      // chromophore present only if all three triad residues are in this chain
+      const cp = chrom && chrom.pos >= 0 ? chrom.pos : -1;
+      const tri = cp >= 0 ? ch.findIndex(r => r.i === cp) : -1;
+      const hasChrom = tri >= 0 && ch[tri + 2] && ch[tri + 2].i === cp + 2;
+      const cStates = hasChrom ? chrom.states : [null];
+      for (const mt of mets) for (let ss = 0; ss <= maxSS; ss++) for (const cs of cStates) {
         const ssDev = opt.ss === 'either' ? 0 : opt.ss === 'oxidised' ? (ss === maxSS ? 0 : 1) : (ss === 0 ? 0 : 1);
         const parts = [...label]; const sp = [...short];
         if (vc.lab) parts.unshift(vc.lab); if (vc.sh) sp.unshift(vc.sh);
         if (mt.lab) parts.push(mt.lab); if (mt.sh) sp.push(mt.sh);
         if (maxSS) { parts.push(ss + ' S–S'); if (ss !== (opt.ss === 'oxidised' ? maxSS : 0) || opt.ss === 'either') sp.push(ss + ' S–S'); }
-        const sf = F ? fAdd(fAdd(F, mt.df), { H: -2 * ss }) : null;
-        out.push({ formula: sf, mono: sf ? fMono(sf) : null, ncaaState: sites.length ? stateOf(assign) : null, cleave: pr ? (vc.lab === 'cleaved' ? 'cleaved' : 'uncleaved') : null, met: mt.state, ss, mass: sf ? fAvg(sf) : sum + mt.d - ss * SS_AVG, label: parts.length ? parts.join(', ') : 'full-length', short: sp.join(' '), prior: dev + vc.d + mt.dev + ssDev, len: str.length, seq: str });
+        if (cs) { parts.push(cs.lab); if (cs.sh) sp.push(cs.sh); }
+        let sf = F ? fAdd(fAdd(F, mt.df), { H: -2 * ss }) : null;
+        let avg = sum + mt.d - ss * SS_AVG;
+        if (cs) { if (cs.df && sf) sf = fAdd(sf, cs.df); else if (!cs.df) sf = null; avg += cs.d; }
+        const base = { ncaaState: sites.length ? stateOf(assign) : null, cleave: pr ? (vc.lab === 'cleaved' ? 'cleaved' : 'uncleaved') : null, met: mt.state, ss, chrom: cs ? cs.state : null };
+        const prior = dev + vc.d + mt.dev + ssDev + (cs ? cs.dev : 0);
+        out.push({ ...base, formula: sf, mono: sf ? fMono(sf) : null, mass: sf ? fAvg(sf) : avg, label: parts.length ? parts.join(', ') : 'full-length', short: sp.join(' '), prior, len: str.length, seq: str });
+        // red chromophore: acylimine hydrolysis splits the chain (N-fragment ends as a C-terminal carboxamide, C-fragment starts with a ketone)
+        if (cs && cs.state === 'red' && chrom.frag && ss === 0 && sf) {
+          let nf = { N: 1, H: 3 }; for (let k = 0; k < tri; k++) { if (!ch[k].f) { nf = null; break; } nf = fAdd(nf, ch[k].f); }
+          if (nf) { if (mt.df) nf = fAdd(nf, mt.df); const cf = fAdd(fAdd(sf, F_H2O), nf, -1);
+            const nlab = `N-terminal fragment ${ch[0].i + 1}–${cp} (red-chromophore hydrolysis)`, clab = `C-terminal fragment ${cp + 1}–${ch[ch.length - 1].i + 1} (red-chromophore hydrolysis)`;
+            const pre = parts.filter(p => p !== cs.lab && !/S–S/.test(p));
+            out.push({ ...base, frag: 'N', formula: nf, mono: fMono(nf), mass: fAvg(nf), label: [...pre, nlab].join(', '), short: [...sp.filter(x => x !== cs.sh), 'N-frag'].join(' ').trim(), prior: prior + 1, len: tri, seq: str.slice(0, tri) });
+            out.push({ ...base, frag: 'C', formula: cf, mono: fMono(cf), mass: fAvg(cf), label: [...pre, clab].join(', '), short: [...sp.filter(x => x !== cs.sh), 'C-frag'].join(' ').trim(), prior: prior + 1, len: ch.length - tri, seq: str.slice(tri) }); }
+        }
       }
     }
   }
@@ -1289,7 +1341,7 @@ function buildSpecies(seq, opt) {
   const seen = new Set(), res = [];
   for (const s of out.sort((a, b) => a.prior - b.prior || b.mass - a.mass)) { const key = s.label + '|' + s.mass.toFixed(3); if (seen.has(key)) continue; seen.add(key); res.push(s); }
   if (res.length) res[0].main = true;
-  return { species: res, sites: sites.map(i => i + 1), limited: many };
+  return { species: res, sites: sites.map(i => i + 1), limited: many, chrom };
 }
 
 // Modification candidates (sorted by mass shift) for combination with species.
@@ -1336,7 +1388,7 @@ function annotateWithSpecies(peaks, species, mods, o) {
   });
 }
 
-if (typeof module !== 'undefined') module.exports = { buildSpecies, modCandidates, annotateWithSpecies, cleanSeq, checkSeq, PROTEASES };
+if (typeof module !== 'undefined') module.exports = { findChromophore, chromophoreSetup, CHROM_STATES, buildSpecies, modCandidates, annotateWithSpecies, cleanSeq, checkSeq, PROTEASES };
 
 // ===== Analysis helpers: per-charge masses, monoisotopic fit, composition, ZIP =====
 function median(a) { if (!a.length) return NaN; const s = a.slice().sort((x, y) => x - y), n = s.length; return n % 2 ? s[n >> 1] : (s[n / 2 - 1] + s[n / 2]) / 2; }
@@ -1425,11 +1477,12 @@ function composition(peaks) {
   for (const q of peaks) {
     const v = q.area / tot * 100, top = q.mod && q.mod.seq && ((q.mod.monoMatches && q.mod.monoMatches[0]) || q.mod.matches[0]);
     if (q.mod && q.mod.seq) anySeq = true;
-    if (!top) { for (const g of ['ncAA site', 'Tag cleavage', 'N-terminal Met', 'Disulfides', 'Modification']) add(g, 'unassigned', v); continue; }
+    if (!top) { for (const g of ['ncAA site', 'Tag cleavage', 'N-terminal Met', 'Chromophore', 'Disulfides', 'Modification']) add(g, 'unassigned', v); continue; }
     const sp = top.sp;
     if (sp.ncaaState) add('ncAA site', sp.ncaaState === 'incorporated' ? 'ncAA incorporated' : sp.ncaaState === 'truncated' ? 'truncated at ncAA site' : sp.ncaaState.replace('mis:', '') + ' misincorporated', v);
     if (sp.cleave) add('Tag cleavage', sp.cleave, v);
     if (sp.met) add('N-terminal Met', sp.met === 'kept' ? 'Met retained' : sp.met === 'removed' ? 'Met removed' : 'Met removed + acetylated', v);
+    if (sp.chrom || sp.frag) add('Chromophore', sp.frag ? 'acylimine hydrolysed (fragments)' : { green: 'mature (green)', red: 'mature (red)', custom: 'mature', dehydrated: 'cyclised, not oxidised', immature: 'immature' }[sp.chrom] || sp.chrom, v);
     add('Disulfides', sp.ss + ' S–S', v);
     add('Modification', top.n === 0 ? 'unmodified' : 'modified / adduct', v);
   }
@@ -1998,7 +2051,8 @@ function updateSeq() {
   const bad = checkSeq(seq);
   if (bad) { seqState.err = `Unknown residue "${bad.a}" at position ${bad.pos}.`; $('seqInfo').textContent = seqState.err; $('spPanel').hidden = true; reassign(); return; }
   const ncaa = [...$('ncaaSites').querySelectorAll('select')].map(s => { if (!s.value) return null; const [v, ...n] = s.value.split('|'); const name = n.join('|'); return { mw: +v, name, f: ncaaResidueFormula(name) }; });
-  const opt = { met: $('seqMet').value, ss: $('seqSS').value, protease: $('seqProt').value, trunc: $('seqTrunc').checked, mis: [...$('misAA').querySelectorAll('input:checked')].map(i => i.dataset.aa), ncaa };
+  const ct = $('chromType').value; $('chromCustomL').hidden = ct !== 'custom'; $('chromFragL').hidden = ct !== 'red';
+  const opt = { met: $('seqMet').value, ss: $('seqSS').value, protease: $('seqProt').value, trunc: $('seqTrunc').checked, mis: [...$('misAA').querySelectorAll('input:checked')].map(i => i.dataset.aa), ncaa, chrom: { type: ct, pos: +$('chromPos').value || 0, custom: $('chromCustom').value.trim(), frag: $('chromFrag').checked } };
   const plain = seq.replace(/X/g, '');
   const ext = calcExt(plain); let extN = 0;
   ncaa.forEach(n => { if (!n) return; const e = (NCAA_EXT[n.name] || []).find(x => x.wl === 280); if (e) extN += e.eps; });
@@ -2007,7 +2061,8 @@ function updateSeq() {
     const r = buildSpecies(seq, opt);
     seqState.species = r.species;
     const m = r.species[0];
-    $('seqInfo').textContent = `${infoBase} · expected product ${fmt(m.mass, 2)} Da average${m.mono ? `, ${fmt(m.mono, 4)} Da monoisotopic (${fStr(m.formula)})` : ' (no formula: a custom ncAA has no structure, so no monoisotopic mass)'} · ${m.label}` + (r.limited ? ' · more than 3 ncAA sites: misincorporation variants omitted' : '');
+    const chromTxt = r.chrom ? (r.chrom.err ? ` · chromophore: ${r.chrom.err}` : ` · chromophore ${r.chrom.triad} at ${r.chrom.pos + 1}–${r.chrom.pos + 3}`) : '';
+    $('seqInfo').textContent = `${infoBase}${chromTxt} · expected product ${fmt(m.mass, 2)} Da average${m.mono ? `, ${fmt(m.mono, 4)} Da monoisotopic (${fStr(m.formula)})` : ' (no formula: a custom ncAA has no structure, so no monoisotopic mass)'} · ${m.label}` + (r.limited ? ' · more than 3 ncAA sites: misincorporation variants omitted' : '');
     $('theo').value = m.mass.toFixed(2); $('modRef').value = 'theo';
     renderSpecies();
   } catch (e) { seqState.err = e.message; $('seqInfo').textContent = infoBase + ' · ' + e.message; $('spPanel').hidden = true; }
@@ -2025,7 +2080,7 @@ $('spAll').addEventListener('click', () => { seqState.showAll = !seqState.showAl
 $('spCsv').addEventListener('click', () => { const rows = [['species', 'average_mass_Da', 'monoisotopic_mass_Da', 'formula', 'delta_vs_expected_Da', 'length_aa', 'expected', 'sequence']]; const m = seqState.species[0]; seqState.species.forEach(s => rows.push(['"' + s.label + '"', s.mass.toFixed(3), s.mono ? s.mono.toFixed(4) : '', s.formula ? fStr(s.formula) : '', (s.mass - m.mass).toFixed(3), s.len, s.main ? 'yes' : '', s.seq])); const t = csv(rows); save(`${base()}_expected_species_${stamp()}.csv`, t, t); });
 let seqT = 0;
 $('seq').addEventListener('input', () => { clearTimeout(seqT); seqT = setTimeout(updateSeq, 250); });
-for (const id of ['seqMet', 'seqSS', 'seqProt', 'seqTrunc', 'ncaaCustom']) $(id).addEventListener('change', updateSeq);
+for (const id of ['seqMet', 'seqSS', 'seqProt', 'seqTrunc', 'ncaaCustom', 'chromType', 'chromPos', 'chromCustom', 'chromFrag']) $(id).addEventListener('change', updateSeq);
 $('misAA').addEventListener('change', updateSeq);
 $('ncaaSites').addEventListener('change', e => { const s = e.target.closest('select'); if (s) drawSmiles(+s.dataset.k); updateSeq(); });
 
@@ -2231,7 +2286,7 @@ function peaksRows(peaks = st.peaks, theo = +$('theo').value) {
   peaks.forEach((q, i) => { const dd = theo > 0 ? q.avg - theo : NaN; const mf = q.monoFit; rows.push([i + 1, q.avg.toFixed(3), q.zm && q.zm.n > 1 ? q.zm.sd.toFixed(3) : '', q.zm ? q.zm.n : '', Number.isFinite(q.mono) ? q.mono.toFixed(5) : '', mf && mf.n > 1 ? mf.sd.toFixed(5) : '', mf ? mf.n : '', q.apex.toFixed(3), Number.isFinite(dd) ? dd.toFixed(3) : '', Number.isFinite(dd) ? (dd / theo * 1e6).toFixed(2) : '', q.height.toFixed(2), q.pct.toFixed(2), q.fwhm.toFixed(2), q.lo.toFixed(2), q.hi.toFixed(2), qq(q.zText), q.mod ? q.mod.ref.toFixed(3) : '', q.mod ? q.mod.delta.toFixed(3) : '', qq(q.mod ? modText(q.mod) : ''), qq(q.flag)]); });
   return rows;
 }
-function paramsObj() { const { p } = readParams(); return { tool: 'Intact Protein Mass Analyser (charge-smoothed Richardson-Lucy deconvolution)', exported: new Date().toString(), spectrum: st.name, preprocessing: preOpts(p.gridStep), deconvolution: p, peaks: { min_height_pct: +$('pThr').value, window_Da: +$('pWin').value, centroid_cutoff_pct: +$('pFrac').value, theoretical_Da: +$('theo').value || null }, sequence: cleanSeq($('seq').value) || null, sequence_options: { met: $('seqMet').value, disulfides: $('seqSS').value, protease: $('seqProt').value, truncation: $('seqTrunc').checked, misincorporation: [...$('misAA').querySelectorAll('input:checked')].map(i => i.dataset.aa), ncaa: [...$('ncaaSites').querySelectorAll('select')].map(s => s.value.split('|').slice(1).join('|') || null) }, expected_mass_Da: seqState.species[0] ? +seqState.species[0].mass.toFixed(3) : null, proton_mass: PROTON, result: st.res ? { iterations: st.res.iter, r2: st.res.r2, seconds: st.time } : null }; }
+function paramsObj() { const { p } = readParams(); return { tool: 'Intact Protein Mass Analyser (charge-smoothed Richardson-Lucy deconvolution)', exported: new Date().toString(), spectrum: st.name, preprocessing: preOpts(p.gridStep), deconvolution: p, peaks: { min_height_pct: +$('pThr').value, window_Da: +$('pWin').value, centroid_cutoff_pct: +$('pFrac').value, theoretical_Da: +$('theo').value || null }, sequence: cleanSeq($('seq').value) || null, sequence_options: { chromophore: { type: $('chromType').value, position: +$('chromPos').value || 'auto', custom: $('chromCustom').value, fragments: $('chromFrag').checked }, met: $('seqMet').value, disulfides: $('seqSS').value, protease: $('seqProt').value, truncation: $('seqTrunc').checked, misincorporation: [...$('misAA').querySelectorAll('input:checked')].map(i => i.dataset.aa), ncaa: [...$('ncaaSites').querySelectorAll('select')].map(s => s.value.split('|').slice(1).join('|') || null) }, expected_mass_Da: seqState.species[0] ? +seqState.species[0].mass.toFixed(3) : null, proton_mass: PROTON, result: st.res ? { iterations: st.res.iter, r2: st.res.r2, seconds: st.time } : null }; }
 
 document.querySelectorAll('.tools[data-plot]').forEach(tb => tb.addEventListener('click', async e => {
   const b = e.target.closest('button[data-a]'); if (!b) return;
@@ -2422,7 +2477,7 @@ $('batchZip').addEventListener('click', async () => {
 });
 
 // ---------- remember inputs ----------
-const KEEP = ['monoAn', 'monoTol', 'cmpMode', 'batchRT', 'seq', 'seqMet', 'seqSS', 'seqProt', 'ncaaCustom', 'smooth', 'base', 'gstep', 'mMin', 'mMax', 'mStep', 'iters', 'zMin', 'zMax', 'fwhm', 'beta', 'thresh', 'pThr', 'pWin', 'pFrac', 'theo', 'figStyle', 'figLabel', 'modRef', 'modTol', 'modDepth', 'modTop', 'modCustom'];
+const KEEP = ['chromType', 'chromPos', 'chromCustom', 'monoAn', 'monoTol', 'cmpMode', 'batchRT', 'seq', 'seqMet', 'seqSS', 'seqProt', 'ncaaCustom', 'smooth', 'base', 'gstep', 'mMin', 'mMax', 'mStep', 'iters', 'zMin', 'zMax', 'fwhm', 'beta', 'thresh', 'pThr', 'pWin', 'pFrac', 'theo', 'figStyle', 'figLabel', 'modRef', 'modTol', 'modDepth', 'modTop', 'modCustom'];
 try { const s = JSON.parse(localStorage.getItem('deconv-inputs') || '{}'); for (const k of KEEP) if (s[k] != null) $(k).value = s[k]; } catch {}
 document.addEventListener('change', () => { try { const s = {}; for (const k of KEEP) s[k] = $(k).value; localStorage.setItem('deconv-inputs', JSON.stringify(s)); } catch {} });
 
