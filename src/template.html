@@ -1023,7 +1023,7 @@ function renderKpis() {
   const sd = q.zm && q.zm.n > 1 ? ` ± ${q.zm.sd.toFixed(2)}` : '';
   const mono = Number.isFinite(q.mono) ? `<div class="sm"><b>${fmt(q.mono, 4)}${q.monoFit.n > 1 ? ' ± ' + q.monoFit.sd.toFixed(4) : ''}</b><span>monoisotopic (Da, ${q.monoFit.n} z, ${q.monoFit.src})</span></div>` : '';
   const tm = topMatch(q);
-  k.innerHTML = `<div><b>${fmt(q.avg, 2)}${sd} Da</b><span>average mass, peak ${st.sel + 1} of ${st.peaks.length}${q.zm && q.zm.n ? ` · SD over ${q.zm.n} charge states` : ''}</span></div>${mono}<div class="sm"><b>${fmt(q.apex, 2)}</b><span>apex (Da)</span></div>${dd}${tm ? `<div class="sm"><b>${esc(tm.short || tm.text)}</b><span>best assignment · <span class="tier ${tm.tier[0]}">${tm.tier}</span></span></div>` : ''}<div class="sm"><b>${st.res.r2.toFixed(4)}</b><span>fit R² · ${st.res.iter} iterations</span></div>`;
+  k.innerHTML = `<div><b>${fmt(q.avg, 2)}${sd} Da</b><span>average mass, peak ${st.sel + 1} of ${st.peaks.length}${q.zm && q.zm.n ? ` · SD over ${q.zm.n} charge states` : ''}</span></div>${mono}<div class="sm"><b>${fmt(q.apex, 2)}</b><span>apex (Da)</span></div>${dd}${tm ? `<div class="sm"><b>${esc(tm.short || tm.text)}</b><span>best assignment${tm.tier ? ` · <span class="tier ${tm.tier[0]}">${tm.tier}</span>` : ''}</span></div>` : ''}<div class="sm"><b>${st.res.r2.toFixed(4)}</b><span>fit R² · ${st.res.iter} iterations</span></div>`;
   k.hidden = false;
 }
 function renderZ() {
