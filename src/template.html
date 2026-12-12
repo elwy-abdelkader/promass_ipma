@@ -49,6 +49,8 @@ header p{margin:0;font-size:14px;opacity:.92;max-width:62ch}
 </div></div>
 
 <style>
+footer.site{max-width:1400px;margin:0 auto;padding:14px 20px 28px;border-top:1px solid var(--line);font-size:12.5px;color:var(--mut);line-height:1.6}
+footer.site a{color:inherit}footer.site b{color:var(--ink)}
 main{max-width:1400px;margin:0 auto;padding:16px 20px 40px;display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:20px;align-items:start}
 @media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
 aside{display:grid;gap:12px}
@@ -290,8 +292,14 @@ tbody tr{cursor:pointer}
   <p class="note" id="dlNote"></p>
 </div>
 </main>
+<footer class="site">
+  <div><b>ProMass + IPMA</b> · <span id="appVer"></span> · Developed by <b>Elwy Abdelkader</b>, Research School of Chemistry, Australian National University.</div>
+  <div>Sequence masses and ncAA data from <a href="https://github.com/elwy-abdelkader/ProMass2" target="_blank" rel="noopener">ProMass2</a>. Thermo .raw decoding is a JavaScript port of <a href="https://github.com/Sigilweaver/OpenTFRaw" target="_blank" rel="noopener">OpenTFRaw</a> (Apache-2.0). Source and licence: <a href="https://github.com/elwy-abdelkader/promass_ipma" target="_blank" rel="noopener">github.com/elwy-abdelkader/promass_ipma</a>. Runs entirely in your browser; no data are uploaded.</div>
+</footer>
 
 <script>
+const APP_VERSION = 'v1.1.0', APP_DATE = '2026-12-13', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
+document.getElementById('appVer').textContent = `Version ${APP_VERSION} (${APP_DATE})`;
 /*CORE*/
 </script>
 <script>
@@ -1110,7 +1118,7 @@ function peaksRows(peaks = st.peaks, theo = +$('theo').value) {
   peaks.forEach((q, i) => { const dd = theo > 0 ? q.avg - theo : NaN; const mf = q.monoFit; rows.push([i + 1, q.avg.toFixed(3), q.zm && q.zm.n > 1 ? q.zm.sd.toFixed(3) : '', q.zm ? q.zm.n : '', Number.isFinite(q.mono) ? q.mono.toFixed(5) : '', mf && mf.n > 1 ? mf.sd.toFixed(5) : '', mf ? mf.n : '', q.apex.toFixed(3), Number.isFinite(dd) ? dd.toFixed(3) : '', Number.isFinite(dd) ? (dd / theo * 1e6).toFixed(2) : '', q.height.toFixed(2), q.pct.toFixed(2), q.fwhm.toFixed(2), q.lo.toFixed(2), q.hi.toFixed(2), qq(q.zText), q.mod ? q.mod.ref.toFixed(3) : '', q.mod ? q.mod.delta.toFixed(3) : '', qq(q.mod ? modText(q.mod) : ''), qq(q.flag)]); });
   return rows;
 }
-function paramsObj() { const { p } = readParams(); return { tool: 'Intact Protein Mass Analyser (charge-smoothed Richardson-Lucy deconvolution)', exported: new Date().toString(), spectrum: st.name, preprocessing: preOpts(p.gridStep), deconvolution: p, peaks: { min_height_pct: +$('pThr').value, window_Da: +$('pWin').value, centroid_cutoff_pct: +$('pFrac').value, theoretical_Da: +$('theo').value || null }, sequence: cleanSeq($('seq').value) || null, sequence_options: { chromophore: { type: $('chromType').value, position: +$('chromPos').value || 'auto', custom: $('chromCustom').value, fragments: $('chromFrag').checked }, met: $('seqMet').value, disulfides: $('seqSS').value, protease: $('seqProt').value, truncation: $('seqTrunc').checked, misincorporation: [...$('misAA').querySelectorAll('input:checked')].map(i => i.dataset.aa), ncaa: [...$('ncaaSites').querySelectorAll('select')].map(s => s.value.split('|').slice(1).join('|') || null) }, expected_mass_Da: seqState.species[0] ? +seqState.species[0].mass.toFixed(3) : null, proton_mass: PROTON, result: st.res ? { iterations: st.res.iter, r2: st.res.r2, seconds: st.time } : null }; }
+function paramsObj() { const { p } = readParams(); return { tool: 'ProMass + IPMA (charge-smoothed Richardson-Lucy deconvolution)', version: APP_VERSION, version_date: APP_DATE, exported: new Date().toString(), spectrum: st.name, preprocessing: preOpts(p.gridStep), deconvolution: p, peaks: { min_height_pct: +$('pThr').value, window_Da: +$('pWin').value, centroid_cutoff_pct: +$('pFrac').value, theoretical_Da: +$('theo').value || null }, sequence: cleanSeq($('seq').value) || null, sequence_options: { chromophore: { type: $('chromType').value, position: +$('chromPos').value || 'auto', custom: $('chromCustom').value, fragments: $('chromFrag').checked }, met: $('seqMet').value, disulfides: $('seqSS').value, protease: $('seqProt').value, truncation: $('seqTrunc').checked, misincorporation: [...$('misAA').querySelectorAll('input:checked')].map(i => i.dataset.aa), ncaa: [...$('ncaaSites').querySelectorAll('select')].map(s => s.value.split('|').slice(1).join('|') || null) }, expected_mass_Da: seqState.species[0] ? +seqState.species[0].mass.toFixed(3) : null, proton_mass: PROTON, result: st.res ? { iterations: st.res.iter, r2: st.res.r2, seconds: st.time } : null }; }
 
 document.querySelectorAll('.tools[data-plot]').forEach(tb => tb.addEventListener('click', async e => {
   const b = e.target.closest('button[data-a]'); if (!b) return;
@@ -1151,7 +1159,7 @@ function applyInputs(o) {
 }
 $('sessSave').addEventListener('click', () => {
   if (!st.raw) return note('Load a spectrum first: a session stores the spectrum together with every setting.');
-  const sess = { format: 'promass-ipma-session', version: 1, saved: new Date().toString(), name: st.name, inputs: collectInputs(), rerun: !!st.res,
+  const sess = { format: 'promass-ipma-session', version: 1, app_version: APP_VERSION, saved: new Date().toString(), name: st.name, inputs: collectInputs(), rerun: !!st.res,
     spectrum: { n: st.raw.mz.length, mz: b64enc(Float64Array.from(st.raw.mz)), y: b64enc(Float32Array.from(st.raw.y)) },
     rawSource: rawState.file ? { file: rawState.file.name } : null, selectedPeak: st.sel,
     reference: cmp.ref ? { name: cmp.ref.name, mass: b64enc(Float64Array.from(cmp.ref.mass)), S100: b64enc(Float32Array.from(cmp.ref.S100)), peaks: cmp.ref.peaks } : null,
@@ -1181,7 +1189,7 @@ function buildReport() {
   const P = st.peaks, q = P[st.sel], ui = readUI(), sp = seqState.species, now = new Date();
   const css = 'body{font:14px/1.5 Arial,Helvetica,sans-serif;color:#111;max-width:1000px;margin:24px auto;padding:0 20px}h1{font-size:24px;margin:0 0 4px}h2{font-size:17px;margin:26px 0 8px;border-bottom:1px solid #ccc;padding-bottom:3px}table{border-collapse:collapse;width:100%;font-size:12.5px}th,td{border-bottom:1px solid #ddd;padding:4px 6px;text-align:right;vertical-align:top}th:first-child,td:first-child{text-align:left}td.l,th.l{text-align:left}.k{display:flex;flex-wrap:wrap;gap:8px 28px}.k b{font-size:20px;display:block}.mut{color:#555}.bar{display:grid;grid-template-columns:16em 1fr 4em;gap:8px;align-items:center;margin:2px 0}.bar i{display:block;height:10px;background:#00a862}svg{max-width:100%;height:auto}pre{white-space:pre-wrap;font-size:11.5px;background:#f6f6f6;padding:8px}@media print{h2{break-after:avoid}table,svg{break-inside:avoid}}';
   const e = esc, rows = [];
-  rows.push(`<h1>Intact protein MS report</h1><div class="mut">${e(now.toString())} · ProMass + IPMA</div>`);
+  rows.push(`<h1>Intact protein MS report</h1><div class="mut">${e(now.toString())} · ProMass + IPMA ${APP_VERSION} (${APP_DATE})</div>`);
   rows.push(`<h2>Sample</h2><div>${e(st.name || '')}</div>${st.rtWarn ? `<p style="border-left:4px solid #c60;padding:4px 10px"><b>RT window:</b> ${e(st.rtWarn)}</p>` : ''}`);
   if (q) rows.push(`<h2>Summary</h2><div class="k"><div><b>${fmt(q.avg, 2)}${q.zm && q.zm.n > 1 ? ' ± ' + q.zm.sd.toFixed(2) : ''} Da</b><span class="mut">average mass (main peak; SD over ${q.zm ? q.zm.n : 0} charge states)</span></div>${Number.isFinite(q.mono) ? `<div><b>${fmt(q.mono, 4)}${q.monoFit.n > 1 ? ' ± ' + q.monoFit.sd.toFixed(4) : ''} Da</b><span class="mut">monoisotopic (${q.monoFit.n} charge states)</span></div>` : ''}${sp.length ? `<div><b>${fmt(sp[0].mass, 2)} Da</b><span class="mut">expected (${e(sp[0].label)})${sp[0].mono ? ', mono ' + fmt(sp[0].mono, 4) : ''}</span></div>` : ''}<div><b>${st.res.r2.toFixed(4)}</b><span class="mut">fit R²</span></div></div>`);
   if (sp.length) {
@@ -1199,6 +1207,7 @@ function buildReport() {
   if (cmp.ref && cmp.rows) rows.push(`<h2>Comparison with ${e(cmp.ref.name)}</h2><table><tr><th>Current (Da)</th><th>Reference (Da)</th><th>Δ (Da)</th><th>Current %</th><th>Reference %</th></tr>${cmp.rows.map(r => `<tr><td>${Number.isFinite(r.cur) ? fmt(r.cur, 2) : 'absent'}</td><td>${Number.isFinite(r.ref) ? fmt(r.ref, 2) : 'absent'}</td><td>${Number.isFinite(r.d) ? r.d.toFixed(2) : '–'}</td><td>${r.cp.toFixed(1)}</td><td>${r.rp.toFixed(1)}</td></tr>`).join('')}</table>`);
   rows.push(`<h2>Parameters</h2><pre>${e(JSON.stringify(paramsObj(), null, 2))}</pre>`);
   rows.push(`<h2>Notes</h2><div class="mut">Average masses from charge-smoothed Richardson–Lucy deconvolution; average mass = intensity-weighted centroid of the deconvolved peak; SD from independent per-charge-state centroids. Assignments from intact mass are hypotheses: isobaric alternatives cannot be distinguished without MS/MS or orthogonal data. Confidence: <b>confident</b> = at most two departures from the expected product in total, at most one common modification (Na, K, H₃PO₄, oxidation, (phospho)gluconoylation, fMet, β-ME), |error| ≤ half the tolerance, and no different species within 1 score unit; <b>tentative</b> = up to two departures (a non-common modification counts as two) within the tolerance, or a confident-grade match with a different species close behind; otherwise unassigned. Score = departures + modification penalty (common 1, other 2) + ½(error / (tol/2))².</div>`);
+  rows.push(`<p class="mut" style="margin-top:28px;border-top:1px solid #ccc;padding-top:8px">Generated with ProMass + IPMA ${APP_VERSION} (${APP_DATE}), developed by ${e(APP_CREDIT)} · https://github.com/elwy-abdelkader/promass_ipma</p>`);
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Intact protein MS report · ${e(st.name || '')}</title><style>${css}</style></head><body>${rows.join('\n')}</body></html>`;
 }
 $('reportBtn').addEventListener('click', () => { if (!st.res) return note('Run a deconvolution first.'); const html = buildReport(); save(`${base()}_report_${stamp()}.html`, html); });
