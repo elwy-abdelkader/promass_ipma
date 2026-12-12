@@ -187,6 +187,14 @@ td.f{color:var(--warn);text-align:left;white-space:normal;min-width:12em}
 td.a{text-align:left;white-space:normal;min-width:18em;font-size:13px}
 #spBody td:nth-child(2),#spPanel th:nth-child(2){text-align:left;white-space:normal;min-width:16em}
 tr.main td{background:var(--mist);font-weight:600}
+#spBody tr.obs td{background:color-mix(in srgb,var(--acc) 16%,transparent)}
+#spBody tr.obs td:first-child{box-shadow:inset 4px 0 0 var(--acc)}
+#spBody tr.poss td:first-child{box-shadow:inset 4px 0 0 color-mix(in srgb,var(--acc) 40%,transparent)}
+#spBody td.ob{text-align:left;white-space:normal;min-width:13em;font-size:13px}
+#spBody tr.obs td.ob{font-weight:600;color:var(--ink)}
+.chip{display:inline-block;padding:1px 7px;border-radius:9px;font-size:12px;background:var(--acc);color:var(--accink);font-weight:600;margin-right:4px}
+.chip.p{background:transparent;color:var(--mut);border:1px dashed var(--mut);font-weight:500}
+#spPanel th:nth-child(3){text-align:left}
 .comp{display:grid;gap:14px}
 .comp h3{font-size:14px;margin:0 0 6px}
 .bar2{display:grid;grid-template-columns:minmax(0,14em) minmax(0,1fr) 4.5em;gap:8px;align-items:center;font-size:13px;margin:3px 0}
@@ -235,7 +243,7 @@ tbody tr{cursor:pointer}
     <div class="ph"><h2>Expected species (from sequence)</h2>
       <div class="tools"><button class="btn" id="spCsv">CSV</button><button class="btn" id="spAll">Show all</button></div></div>
     <p class="hint" id="spInfo"></p>
-    <div class="scroll"><table><thead><tr><th>#</th><th>Species</th><th>Average mass (Da)</th><th>Monoisotopic (Da)</th><th>Δ vs expected (Da)</th><th>Length (aa)</th></tr></thead><tbody id="spBody"></tbody></table></div>
+    <div class="scroll"><table><thead><tr><th>#</th><th>Species</th><th>Observed</th><th>Average mass (Da)</th><th>Monoisotopic (Da)</th><th>Δ vs expected (Da)</th><th>Length (aa)</th></tr></thead><tbody id="spBody"></tbody></table></div>
   </section>
 
   <section class="panel">
@@ -2068,16 +2076,35 @@ function updateSeq() {
   } catch (e) { seqState.err = e.message; $('seqInfo').textContent = infoBase + ' · ' + e.message; $('spPanel').hidden = true; }
   reassign(); renderKpis();
 }
+function speciesObservations() {
+  // map species → peaks where it is the best assignment (obs) or only an alternative candidate (poss)
+  const obs = new Map(), poss = new Map();
+  if (!st.res) return { obs, poss };
+  st.peaks.forEach((q, i) => {
+    const m = q.mod; if (!m || !m.seq) return;
+    const list = (m.monoMatches && m.monoMatches.length ? m.monoMatches : m.matches) || [];
+    list.forEach((h, k) => {
+      const tgt = k === 0 ? obs : poss, e = { peak: i + 1, q, h, mods: h.text.slice(h.sp.label.length).replace(/^ \+ /, '') };
+      if (!tgt.has(h.sp)) tgt.set(h.sp, []); tgt.get(h.sp).push(e);
+    });
+  });
+  for (const k of obs.keys()) poss.delete(k);
+  return { obs, poss };
+}
 function renderSpecies() {
   const sp = seqState.species; if (!sp.length) { $('spPanel').hidden = true; return; }
   $('spPanel').hidden = false;
-  const main = sp[0], n = seqState.showAll ? sp.length : Math.min(12, sp.length);
-  $('spInfo').textContent = `${sp.length} species, sorted by how far each departs from the expected product (first row). Average masses.`;
+  const { obs, poss } = speciesObservations(), main = sp[0];
+  const nObs = obs.size, tot = st.peaks.reduce((a, q) => a + q.area, 0);
+  const idx = sp.map((s, i) => i).filter(i => seqState.showAll || i < 12 || obs.has(sp[i]) || poss.has(sp[i]));
+  $('spInfo').innerHTML = `${sp.length} species, sorted by how far each departs from the expected product (first row). Average masses.` + (st.res ? ` <span class="chip">observed</span>${nObs} species are the best assignment of a deconvolved peak; <span class="chip p">possible</span>${poss.size} more appear only as alternatives.` + (!seqState.showAll && idx.length > 12 ? ' Observed and possible species are always listed.' : '') : '');
   $('spAll').textContent = seqState.showAll ? 'Show fewer' : `Show all (${sp.length})`; $('spAll').hidden = sp.length <= 12;
-  $('spBody').innerHTML = sp.slice(0, n).map((s, i) => `<tr class="${s.main ? 'main' : ''}"><td>${i + 1}</td><td>${esc(s.label)}${s.main ? ' (expected)' : ''}</td><td>${fmt(s.mass, 2)}</td><td>${s.mono ? fmt(s.mono, 4) : '–'}</td><td>${i ? (s.mass - main.mass >= 0 ? '+' : '') + fmt(s.mass - main.mass, 2) : '–'}</td><td>${s.len}</td></tr>`).join('');
+  const fmtObs = (list, strong) => list.map(e => `${strong ? '' : '('}peak ${e.peak}: ${fmt(e.q.avg, 2)} Da, ${e.h.err >= 0 ? '+' : ''}${Number.isFinite(e.h.ppm) && e.q.mod.monoMatches && e.q.mod.monoMatches.includes(e.h) ? e.h.ppm.toFixed(1) + ' ppm' : e.h.err.toFixed(2) + ' Da'}${e.mods ? ' + ' + esc(e.mods) : ''}${strong && tot > 0 ? ` · ${(e.q.area / tot * 100).toFixed(1)}% of area` : ''}${strong ? '' : ')'}`).join('<br>');
+  $('spBody').innerHTML = idx.map(i => { const s = sp[i], o = obs.get(s), p = poss.get(s);
+    return `<tr class="${s.main ? 'main' : ''} ${o ? 'obs' : p ? 'poss' : ''}"><td>${i + 1}</td><td>${esc(s.label)}${s.main ? ' (expected)' : ''}</td><td class="ob">${o ? '<span class="chip">observed</span><br>' + fmtObs(o, true) : p ? '<span class="chip p">possible</span><br>' + fmtObs(p, false) : (st.res ? '–' : '')}</td><td>${fmt(s.mass, 2)}</td><td>${s.mono ? fmt(s.mono, 4) : '–'}</td><td>${i ? (s.mass - main.mass >= 0 ? '+' : '') + fmt(s.mass - main.mass, 2) : '–'}</td><td>${s.len}</td></tr>`; }).join('');
 }
 $('spAll').addEventListener('click', () => { seqState.showAll = !seqState.showAll; renderSpecies(); });
-$('spCsv').addEventListener('click', () => { const rows = [['species', 'average_mass_Da', 'monoisotopic_mass_Da', 'formula', 'delta_vs_expected_Da', 'length_aa', 'expected', 'sequence']]; const m = seqState.species[0]; seqState.species.forEach(s => rows.push(['"' + s.label + '"', s.mass.toFixed(3), s.mono ? s.mono.toFixed(4) : '', s.formula ? fStr(s.formula) : '', (s.mass - m.mass).toFixed(3), s.len, s.main ? 'yes' : '', s.seq])); const t = csv(rows); save(`${base()}_expected_species_${stamp()}.csv`, t, t); });
+$('spCsv').addEventListener('click', () => { const { obs, poss } = speciesObservations(); const rows = [['species', 'observed', 'observed_peaks', 'average_mass_Da', 'monoisotopic_mass_Da', 'formula', 'delta_vs_expected_Da', 'length_aa', 'expected', 'sequence']]; const m = seqState.species[0]; seqState.species.forEach(s => { const o = obs.get(s), p = poss.get(s); rows.push(['"' + s.label + '"', o ? 'best assignment' : p ? 'alternative' : '', '"' + (o || p || []).map(e => 'peak ' + e.peak + ' ' + e.q.avg.toFixed(2) + (e.mods ? ' + ' + e.mods : '')).join('; ') + '"', s.mass.toFixed(3), s.mono ? s.mono.toFixed(4) : '', s.formula ? fStr(s.formula) : '', (s.mass - m.mass).toFixed(3), s.len, s.main ? 'yes' : '', s.seq]); }); const t = csv(rows); save(`${base()}_expected_species_${stamp()}.csv`, t, t); });
 let seqT = 0;
 $('seq').addEventListener('input', () => { clearTimeout(seqT); seqT = setTimeout(updateSeq, 250); });
 for (const id of ['seqMet', 'seqSS', 'seqProt', 'seqTrunc', 'ncaaCustom', 'chromType', 'chromPos', 'chromCustom', 'chromFrag']) $(id).addEventListener('change', updateSeq);
@@ -2151,7 +2178,7 @@ function pick() {
   const out = analysePeaks(st.res, st.pre, st.params, st.raw, readUI());
   st.peaks = out.peaks; st.monoNote = out.note;
   st.sel = st.peaks.length ? st.peaks.reduce((bi, q, i, a) => q.height > a[bi].height ? i : bi, 0) : -1;
-  renderTable(); renderKpis(); renderZ(); renderComp(); renderCmp();
+  renderTable(); renderKpis(); renderZ(); renderComp(); renderCmp(); renderSpecies();
 }
 function modText(md) {
   const fmtH = (h, mono) => `${h.text} (${h.err >= 0 ? '+' : ''}${mono ? h.err.toFixed(4) + ' Da, ' + (h.ppm >= 0 ? '+' : '') + h.ppm.toFixed(1) + ' ppm' : h.err.toFixed(2)})`;
@@ -2165,7 +2192,7 @@ function modText(md) {
   return md.matches.map(h => fmtH(h, false)).join('; ');
 }
 function shortMod(md) { const h = (md.monoMatches && md.monoMatches[0]) || md.matches[0]; return h ? h.short || '' : ''; }
-function reassign() { if (!st.res) return; annotate(st.peaks, readUI()); renderTable(); drawMass(true); renderKpis(); renderComp(); }
+function reassign() { if (!st.res) return; annotate(st.peaks, readUI()); renderTable(); drawMass(true); renderKpis(); renderComp(); renderSpecies(); }
 for (const id of ['modOn', 'seqAnnot', 'modRef', 'modTol', 'modDepth', 'modTop', 'modCustom', 'modAnnot', 'monoTol']) $(id).addEventListener('change', reassign);
 $('modCats').addEventListener('change', reassign);
 for (const id of ['monoOn', 'monoAn']) $(id).addEventListener('change', () => { if (st.res) { pick(); drawMass(true); drawMz(true); setStatus(st.monoNote || 'Monoisotopic mode off.'); } });
