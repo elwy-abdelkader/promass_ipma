@@ -35,6 +35,20 @@ header p{margin:0;font-size:14px;opacity:.92;max-width:62ch}
   <div class="theme" role="group" aria-label="Colour theme"><button type="button" data-t="auto" aria-pressed="true">Auto</button><button type="button" data-t="light" aria-pressed="false">Light</button><button type="button" data-t="dark" aria-pressed="false">Dark</button></div></div></header>
 
 <style>
+.run{position:sticky;top:0;z-index:6;background:var(--bg);border-bottom:1px solid var(--line);box-shadow:0 2px 6px rgba(0,0,0,.06)}
+.run .in{max-width:1400px;margin:0 auto;padding:10px 20px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
+.run .grp{display:flex;flex-wrap:wrap;gap:6px}
+.run .stat{flex:1 1 280px;display:grid;gap:5px}
+.run .btn{min-height:38px}
+@media(max-width:600px){.run .in{padding:6px 12px;gap:6px}.run .btn{min-height:36px}.run .grp.sec .btn{padding:4px 9px;font-size:13px;min-height:34px}.run .w{display:none}.run .stat{order:3;flex-basis:100%;gap:3px}.run #status{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
+</style>
+<div class="run" role="region" aria-label="Run and session controls"><div class="in">
+  <div class="grp"><button class="btn pri" id="runBtn" disabled>Run<span class="w"> deconvolution</span></button><button class="btn" id="stopBtn" disabled>Stop</button></div>
+  <div class="stat"><div class="bar"><i id="prog"></i></div><p class="note" id="status">Load a spectrum to begin.</p></div>
+  <div class="grp sec"><button class="btn" id="sessSave" type="button" title="Save session">Save<span class="w"> session</span></button><button class="btn" id="sessLoadBtn" type="button" title="Load session">Load<span class="w"> session</span></button><button class="btn" id="reportBtn" type="button">Report</button><button class="btn" id="saveP" type="button" title="Parameters JSON">Param<span class="w">eter</span>s</button><input type="file" id="sessLoad" accept=".json,application/json" hidden></div>
+</div></div>
+
+<style>
 main{max-width:1400px;margin:0 auto;padding:16px 20px 40px;display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:20px;align-items:start}
 @media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
 aside{display:grid;gap:12px}
@@ -62,7 +76,6 @@ label.chk input{width:18px;height:18px;accent-color:var(--acc)}
 .cats label.chk{font-size:13px}
 .site{border:1px solid var(--line);border-radius:8px;padding:8px;display:grid;gap:6px;margin-bottom:6px}
 .site canvas{width:100%;max-width:260px;height:150px;background:transparent}
-.run{position:sticky;top:8px;z-index:3;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px;display:grid;gap:8px}
 .bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden}
 .bar>i{display:block;height:100%;width:0;background:var(--acc)}
 </style>
@@ -147,12 +160,6 @@ label.chk input{width:18px;height:18px;accent-color:var(--acc)}
     <p class="note">Shifts are average masses. Candidates are ranked by fewest modifications, then by error. Isobaric alternatives (e.g. +178.14 gluconoylation vs Hex + O) cannot be told apart by intact mass alone: treat assignments as hypotheses to confirm by MS/MS or other data.</p>
   </div></details>
 
-  <div class="run">
-    <div class="btns"><button class="btn pri" id="runBtn" disabled>Run deconvolution</button><button class="btn" id="stopBtn" disabled>Stop</button></div>
-    <div class="btns"><button class="btn" id="sessSave" type="button">Save session</button><button class="btn" id="sessLoadBtn" type="button">Load session</button><button class="btn" id="reportBtn" type="button">Report</button><button class="btn" id="saveP" type="button">Parameters JSON</button><input type="file" id="sessLoad" accept=".json,application/json" hidden></div>
-    <div class="bar"><i id="prog"></i></div>
-    <p class="note" id="status">Load a spectrum to begin.</p>
-  </div>
 </aside>
 
 <style>
