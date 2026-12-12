@@ -1,0 +1,1331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Intact Protein Mass Analyser</title>
+<meta name="claude:search" content="A browser tool that calculates expected protein masses from sequence (including non-canonical amino acids) and deconvolves electrospray mass spectra of intact proteins to neutral average mass, annotating peaks automatically. Open a Thermo .raw file and pick scans on its chromatogram, or paste a text spectrum, set mass and charge ranges, and run a charge-smoothed Richardson-Lucy deconvolution with zoomable spectrum, mass and charge-map plots. Peaks are listed with apex and intensity-weighted average masses, and results export as CSV, SVG, PNG or JSON. Similar to UniDec or MaxEnt deconvolution.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#07130d);--ink:light-dark(#0b0b10,#e8f3ec);--mut:light-dark(#5b6168,#93a69b);--line:light-dark(#dfe3e6,#1f3329);--acc:light-dark(#00a862,#2fd18a);--accink:light-dark(#ffffff,#04120b);--mist:light-dark(#eafaf2,#0d2419);--warn:light-dark(#b45309,#f0a54a);--card:light-dark(#f6f8f9,#0b1c14)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600;line-height:1.1;margin:0}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/smiles-drawer@1.0.10/dist/smiles-drawer.min.js" defer></script>
+<script>try{const t=localStorage.getItem('ipma-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>
+</head>
+<body>
+<style>
+header{background:var(--acc);color:var(--accink)}
+header .in{max-width:1400px;margin:0 auto;padding:18px 20px 16px;display:flex;flex-wrap:wrap;gap:8px 24px;align-items:baseline;justify-content:space-between}
+header h1{font-size:clamp(24px,3.2vw,34px)}
+header p{margin:0;font-size:14px;opacity:.92;max-width:62ch}
+.theme{display:flex;border:1px solid currentColor;border-radius:8px;overflow:hidden}
+.theme button{background:transparent;color:inherit;border:0;padding:6px 12px;min-height:36px;font-size:13px;font-weight:500;cursor:pointer}
+.theme button[aria-pressed=true]{background:var(--accink);color:var(--acc)}
+</style>
+<header><div class="in"><h1>Intact Protein Mass Analyser</h1><p>Sequence → expected masses, m/z → neutral average mass, and automatic peak annotation. Runs entirely in your browser; your data never leaves this page.</p>
+  <div class="theme" role="group" aria-label="Colour theme"><button type="button" data-t="auto" aria-pressed="true">Auto</button><button type="button" data-t="light" aria-pressed="false">Light</button><button type="button" data-t="dark" aria-pressed="false">Dark</button></div></div></header>
+
+<style>
+.run{position:sticky;top:0;z-index:6;background:var(--bg);border-bottom:1px solid var(--line);box-shadow:0 2px 6px rgba(0,0,0,.06)}
+.run .in{max-width:1400px;margin:0 auto;padding:10px 20px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
+.run .grp{display:flex;flex-wrap:wrap;gap:6px}
+.run .stat{flex:1 1 280px;display:grid;gap:5px}
+.run .btn{min-height:38px}
+@media(max-width:600px){.run .in{padding:6px 12px;gap:6px}.run .btn{min-height:36px}.run .grp.sec .btn{padding:4px 9px;font-size:13px;min-height:34px}.run .w{display:none}.run .stat{order:3;flex-basis:100%;gap:3px}.run #status{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
+</style>
+<div class="run" role="region" aria-label="Run and session controls"><div class="in">
+  <div class="grp"><button class="btn pri" id="runBtn" disabled>Run<span class="w"> deconvolution</span></button><button class="btn" id="stopBtn" disabled>Stop</button></div>
+  <div class="stat"><div class="bar"><i id="prog"></i></div><p class="note" id="status">Load a spectrum to begin.</p></div>
+  <div class="grp sec"><button class="btn" id="sessSave" type="button" title="Save session">Save<span class="w"> session</span></button><button class="btn" id="sessLoadBtn" type="button" title="Load session">Load<span class="w"> session</span></button><button class="btn" id="reportBtn" type="button">Report</button><button class="btn" id="saveP" type="button" title="Parameters JSON">Param<span class="w">eter</span>s</button><input type="file" id="sessLoad" accept=".json,application/json" hidden></div>
+</div></div>
+
+<style>
+main{max-width:1400px;margin:0 auto;padding:16px 20px 40px;display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:20px;align-items:start}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+aside{display:grid;gap:12px}
+details.box{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:0 14px}
+details.box>summary{cursor:pointer;list-style:none;padding:12px 0;font-family:"Space Grotesk",sans-serif;font-weight:600;font-size:16px;display:flex;justify-content:space-between;align-items:center;min-height:44px}
+details.box>summary::after{content:"+";color:var(--mut);font-size:20px}
+details.box[open]>summary::after{content:"–"}
+details.box>div{padding:0 0 14px;display:grid;gap:10px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+label{display:grid;gap:3px;font-size:13px;color:var(--mut)}
+label>span.h{font-size:12px;color:var(--mut);opacity:.85}
+input[type=number],input[type=text],select,textarea{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:8px 9px;font-size:16px;color:var(--ink)}
+textarea{min-height:84px;font:13px/1.35 ui-monospace,Menlo,Consolas,monospace;resize:vertical}
+.btn{background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:8px 12px;min-height:40px;cursor:pointer;font-size:14px;font-weight:500}
+.btn:hover{border-color:var(--acc)}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:var(--accink);font-weight:600}
+.btn:disabled{opacity:.5;cursor:default}
+.btns{display:flex;flex-wrap:wrap;gap:6px}
+.note{font-size:13px;color:var(--mut);margin:0;overflow-wrap:anywhere}
+.note.w{color:var(--warn)}
+input[type=file]{font-size:14px;max-width:100%}
+label.chk{display:flex;gap:8px;align-items:center;color:var(--ink);font-size:14px;min-height:32px}
+label.chk input{width:18px;height:18px;accent-color:var(--acc)}
+.cats{display:flex;flex-wrap:wrap;gap:2px 14px}
+.cats label.chk{font-size:13px}
+.site{border:1px solid var(--line);border-radius:8px;padding:8px;display:grid;gap:6px;margin-bottom:6px}
+.site canvas{width:100%;max-width:260px;height:150px;background:transparent}
+.bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden}
+.bar>i{display:block;height:100%;width:0;background:var(--acc)}
+</style>
+<main>
+<aside>
+  <details class="box" open><summary>0 · Protein sequence</summary><div>
+    <label><span>Sequence (one-letter code; mark each ncAA site with <b>X</b>)</span><textarea id="seq" spellcheck="false" placeholder="MGSSHHHHHHSSGENLYFQGS…"></textarea></label>
+    <p class="note" id="seqInfo">Optional. With a sequence, expected species are generated and peaks are annotated automatically.</p>
+    <div id="ncaaSites"></div>
+    <div class="row"><label>N-terminal Met<select id="seqMet"><option value="auto">Auto (E. coli MetAP rule)</option><option value="keep">Retained</option><option value="remove">Removed</option><option value="removeAc">Removed + N-acetylated</option></select></label>
+      <label>Disulfides<select id="seqSS"><option value="reduced">Reduced (expected 0)</option><option value="oxidised">All formed</option><option value="either">Either (no preference)</option></select></label></div>
+    <div class="row"><label>Protease / tag removal<select id="seqProt"><option value="none">None</option><option value="TEV">TEV (ENLYFQ↓G)</option><option value="HRV3C">HRV 3C (LEVLFQ↓GP)</option><option value="thrombin">Thrombin (LVPR↓GS)</option><option value="FXa">Factor Xa (IEGR↓)</option><option value="EK">Enterokinase (DDDDK↓)</option></select><span class="h">product = fragment without His₆</span></label>
+      <label class="chk" style="align-self:end"><input type="checkbox" id="seqTrunc" checked> Truncation at ncAA site</label></div>
+    <div><span class="note">Misincorporation at ncAA sites:</span><div class="cats" id="misAA"></div></div>
+    <div class="row"><label>Chromophore (fluorescent proteins)<select id="chromType"><option value="none">None</option><option value="gfp">GFP-type: −H₂O −2H (−20.03 Da)</option><option value="red">Red, DsRed/mCherry-type: −H₂O −4H (−22.05 Da)</option><option value="custom">Custom shift</option></select></label>
+      <label>Triad position<input type="number" id="chromPos" min="1" step="1" placeholder="auto"><span class="h">first residue of x-Y-G; blank = auto</span></label></div>
+    <div class="row" id="chromExtra"><label id="chromCustomL" hidden>Custom shift (Da or formula)<input type="text" id="chromCustom" placeholder="-20.03 or H-4O-1"></label>
+      <label class="chk" id="chromFragL" hidden><input type="checkbox" id="chromFrag" checked> Acylimine hydrolysis fragments</label></div>
+    <details><summary class="note" style="cursor:pointer">Custom ncAAs (name, free amino-acid MW)</summary><textarea id="ncaaCustom" placeholder="MyAzide, 220.23"></textarea></details>
+  </div></details>
+
+  <details class="box" open><summary>1 · Spectrum</summary><div>
+    <label><span>Load a Thermo <b>.raw</b> file, or a text spectrum (m/z, intensity)</span>
+      <input type="file" id="file" accept=".raw,.RAW,.csv,.txt,.tsv,.xy,.asc,.dat,text/plain"></label>
+    <label>…or paste it here
+      <textarea id="paste" placeholder="1234.5678  45210&#10;1234.5728  46890&#10;…"></textarea></label>
+    <div class="btns"><button class="btn" id="usePaste">Use pasted data</button><button class="btn" id="ex1">Example: 25 kDa, resolved</button><button class="btn" id="ex2">Example: 148 kDa, native</button></div>
+    <p class="note" id="dataInfo">No spectrum loaded.</p>
+    <details><summary class="note" style="cursor:pointer"><b>Batch:</b> analyse many .raw files at once</summary><div style="display:grid;gap:8px;margin-top:8px">
+      <label>Select .raw files<input type="file" id="batchFiles" multiple accept=".raw,.RAW"></label>
+      <label>…or a whole folder<input type="file" id="batchDir" webkitdirectory></label>
+      <label>RT window<select id="batchRT"><option value="auto">Auto per file (TIC apex, half height)</option><option value="fixed">Same window for all (RT from/to in the chromatogram panel)</option></select></label>
+      <div class="btns"><button class="btn pri" id="batchRun" type="button" disabled>Run batch</button><button class="btn" id="batchStop" type="button" disabled>Stop</button></div>
+      <p class="note" id="batchInfo">Uses the current pre-processing, deconvolution, peak, sequence and modification settings for every file.</p>
+    </div></details>
+    <details><summary class="note" style="cursor:pointer">About .raw support</summary>
+      <p class="note">.raw files are read directly in your browser by an independent decoder (a JavaScript port of the open-source OpenTFRaw reader); no Thermo software or library is involved and nothing is uploaded. Supported: RAW format versions 64 and 66 (Q Exactive, Exploris, Orbitrap Fusion/Lumos/Eclipse/Ascend era), profile-mode MS1. Each scan is converted to m/z with its own stored calibration before averaging. A text spectrum exported from Qual Browser (right-click → Export &gt; Clipboard (Exact Mass)) also works.</p></details>
+  </div></details>
+
+  <details class="box" open><summary>2 · Pre-processing</summary><div>
+    <div class="row"><label>m/z min<input type="number" id="mzMin" step="any"></label><label>m/z max<input type="number" id="mzMax" step="any"></label></div>
+    <div class="row">
+      <label>Pre-smooth FWHM (m/z)<input type="number" id="smooth" value="0" min="0" step="0.05"><span class="h">~0.3 merges resolved isotopes</span></label>
+      <label>Baseline window (m/z)<input type="number" id="base" value="0" min="0" step="1"><span class="h">0 = off; ≫ peak width</span></label>
+    </div>
+    <label>Grid step (m/z)<input type="text" id="gstep" value="auto"><span class="h">auto = max(native spacing, peak FWHM / 8)</span></label>
+  </div></details>
+
+  <details class="box" open><summary>3 · Deconvolution</summary><div>
+    <div class="row"><label>Mass min (Da)<input type="number" id="mMin" value="10000" step="any"></label><label>Mass max (Da)<input type="number" id="mMax" value="60000" step="any"></label></div>
+    <div class="row"><label>Mass bin (Da)<input type="number" id="mStep" value="1" min="0.05" step="any"></label><label>Iterations<input type="number" id="iters" value="100" min="1" step="10"></label></div>
+    <div class="row"><label>Charge min<input type="number" id="zMin" value="5" min="1" step="1"></label><label>Charge max<input type="number" id="zMax" value="80" min="1" step="1"></label></div>
+    <div class="row">
+      <label>Peak FWHM (m/z)<input type="number" id="fwhm" value="1" min="0.001" step="any"></label>
+      <label>&nbsp;<button class="btn" id="estBtn" type="button">Estimate from data</button></label>
+    </div>
+    <div class="row">
+      <label>Charge smoothing β<input type="number" id="beta" value="0.5" min="0" max="1" step="0.1"><span class="h">0 = off; suppresses harmonics</span></label>
+      <label>Speed pre-filter<input type="number" id="thresh" value="0" min="0" max="0.5" step="0.005"><span class="h">0 = off; &gt;0 can bias ratios</span></label>
+    </div>
+  </div></details>
+
+  <details class="box"><summary>4 · Peaks</summary><div>
+    <div class="row"><label>Min height (%)<input type="number" id="pThr" value="3" min="0" step="0.5"></label><label>Window (Da)<input type="number" id="pWin" value="10" min="0" step="any"><span class="h">min. spacing between picked peaks</span></label></div>
+    <div class="row"><label>Centroid cut-off (% of apex)<input type="number" id="pFrac" value="2" min="0" max="90" step="1"></label><label>Theoretical mass (Da)<input type="number" id="theo" step="any" placeholder="optional"></label></div>
+    <p class="note">Average mass is the intensity-weighted centroid Σ(M·I)/ΣI from the apex down to the cut-off or the nearest valley. The apex is the most abundant mass.</p>
+    <div class="row"><label>Figure style<select id="figStyle"><option value="journal">Journal (filled, L-axes)</option><option value="interactive">Interactive (line, grid)</option></select></label>
+      <label>Peak labels<select id="figLabel"><option value="avg">Average mass</option><option value="apex">Apex mass</option><option value="none">None</option></select></label></div>
+    <label class="chk"><input type="checkbox" id="showFit" checked> Show model fit on the m/z spectrum</label>
+    <label class="chk"><input type="checkbox" id="monoOn"> Monoisotopic mass (fit isotope pattern to resolved charge states)</label>
+    <div class="row"><label>Analyser<select id="monoAn"><option value="orbitrap">Orbitrap (FWHM ∝ (m/z)^1.5)</option><option value="tof">TOF (constant R)</option></select></label>
+      <label>Mono tolerance (ppm)<input type="number" id="monoTol" value="10" min="0.5" step="1"></label></div>
+    <label>Comparison with pinned reference<select id="cmpMode"><option value="mirror">Mirror (reference below)</option><option value="overlay">Overlay</option></select></label>
+  </div></details>
+
+  <details class="box"><summary>5 · Modifications</summary><div>
+    <label class="chk"><input type="checkbox" id="modOn" checked> Match mass differences to known modifications</label>
+    <label class="chk"><input type="checkbox" id="seqAnnot" checked> With a sequence: annotate against its expected species (± modifications)</label>
+    <div class="row"><label>Reference<select id="modRef"><option value="auto">Tallest peak</option><option value="theo">Theoretical mass (section 4)</option></select></label>
+      <label>Tolerance (± Da)<input type="number" id="modTol" value="1" min="0.01" step="0.1"></label></div>
+    <div class="row"><label>Max. combined<select id="modDepth"><option value="1">1 modification</option><option value="2" selected>2 different</option><option value="3">3 different</option></select><span class="h">plus up to 3× the same one</span></label>
+      <label>Candidates shown<input type="number" id="modTop" value="3" min="1" max="10" step="1"></label></div>
+    <div class="cats" id="modCats"></div>
+    <label>Custom shifts (name, Δ average mass in Da; one per line)<textarea id="modCustom" placeholder="Lanthanide tag C1, 543.2&#10;Tb³⁺ (−3H), 155.90"></textarea></label>
+    <label class="chk"><input type="checkbox" id="modAnnot"> Write the best assignment on the figure</label>
+    <p class="note">Shifts are average masses. Candidates are ranked by fewest modifications, then by error. Isobaric alternatives (e.g. +178.14 gluconoylation vs Hex + O) cannot be told apart by intact mass alone: treat assignments as hypotheses to confirm by MS/MS or other data.</p>
+  </div></details>
+
+</aside>
+
+<style>
+section.panel{border:1px solid var(--line);border-radius:10px;padding:12px 14px 10px;margin-bottom:16px}
+.ph{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:space-between;margin-bottom:4px}
+.ph h2{font-size:18px}
+.tools{display:flex;flex-wrap:wrap;gap:4px}
+.tools .btn{min-height:34px;padding:4px 9px;font-size:13px}
+svg.plot{display:block;width:100%;height:330px;touch-action:pan-y;user-select:none;cursor:crosshair}
+.hint{font-size:12px;color:var(--mut);margin:2px 0 0}
+.kpis{display:flex;flex-wrap:wrap;gap:10px 28px;align-items:flex-end;background:var(--mist);border-radius:10px;padding:14px 16px;margin-bottom:16px}
+.kpis div{display:grid}
+.kpis b{font-family:"Space Grotesk",sans-serif;font-size:clamp(26px,3.4vw,40px);line-height:1.05;font-weight:600}
+.kpis span{font-size:13px;color:var(--mut)}
+.kpis .sm b{font-size:20px}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{font-weight:600;color:var(--mut);font-size:12.5px}
+th:first-child,td:first-child{text-align:left}
+td.f{color:var(--warn);text-align:left;white-space:normal;min-width:12em}
+td.a{text-align:left;white-space:normal;min-width:18em;font-size:13px}
+#spBody td:nth-child(2),#spPanel th:nth-child(2){text-align:left;white-space:normal;min-width:16em}
+tr.main td{background:var(--mist);font-weight:600}
+#spBody tr.obs td{background:color-mix(in srgb,var(--acc) 16%,transparent)}
+#spBody tr.obs td:first-child{box-shadow:inset 4px 0 0 var(--acc)}
+#spBody tr.poss td:first-child{box-shadow:inset 4px 0 0 color-mix(in srgb,var(--acc) 40%,transparent)}
+#spBody td.ob{text-align:left;white-space:normal;min-width:13em;font-size:13px}
+#spBody tr.obs td.ob{font-weight:600;color:var(--ink)}
+.chip{display:inline-block;padding:1px 7px;border-radius:9px;font-size:12px;background:var(--acc);color:var(--accink);font-weight:600;margin-right:4px}
+.chip.p{background:transparent;color:var(--mut);border:1px dashed var(--mut);font-weight:500}
+#spPanel th:nth-child(3){text-align:left}
+.chip.t{background:color-mix(in srgb,var(--warn) 22%,transparent);color:var(--ink);border:1px solid var(--warn)}
+#spBody tr.tent td{background:color-mix(in srgb,var(--warn) 9%,transparent)}
+#spBody tr.tent td:first-child{box-shadow:inset 4px 0 0 var(--warn)}
+.tier{font-weight:600}.tier.c{color:var(--acc)}.tier.t{color:var(--warn)}.tier.u{color:var(--mut)}
+.warnbox{border-left:4px solid var(--warn);padding:4px 10px;margin:6px 0;font-size:13px}
+.comp{display:grid;gap:14px}
+.comp h3{font-size:14px;margin:0 0 6px}
+.bar2{display:grid;grid-template-columns:minmax(0,14em) minmax(0,1fr) 4.5em;gap:8px;align-items:center;font-size:13px;margin:3px 0}
+.bar2 .t{height:12px;background:var(--line);border-radius:3px;overflow:hidden}.bar2 .t i{display:block;height:100%;background:var(--acc)}
+.bar2 .v{text-align:right;font-variant-numeric:tabular-nums}
+#batchBody td:first-child,#batchBody td:nth-child(8),#batchBody td:nth-child(9){text-align:left;white-space:normal}
+#batchBody tr{cursor:pointer}
+tr.out td{color:var(--mut);text-decoration:line-through}
+tr.sel td{background:var(--mist)}
+tbody tr{cursor:pointer}
+.rtrow{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-top:6px}
+.rtrow label{width:9.5em}
+#empty{border:1px dashed var(--line);border-radius:10px;padding:40px 20px;text-align:center;color:var(--mut)}
+</style>
+<div id="right">
+  <div class="kpis" id="kpis" hidden></div>
+
+  <section class="panel" id="ticPanel" hidden>
+    <div class="ph"><h2>Chromatogram (TIC, MS1)</h2>
+      <div class="tools" data-plot="tic"><button class="btn" data-a="in">＋</button><button class="btn" data-a="out">－</button><button class="btn" data-a="reset">Reset</button><button class="btn" data-a="svg">SVG</button><button class="btn" data-a="png">PNG</button><button class="btn" data-a="csv">CSV</button></div></div>
+    <svg class="plot" id="ticPlot" style="height:220px" aria-label="Total ion chromatogram"></svg>
+    <div class="rtrow">
+      <label>RT from (min)<input type="number" id="rt0" step="0.01"></label>
+      <label>RT to (min)<input type="number" id="rt1" step="0.01"></label>
+      <button class="btn" id="rtAuto" type="button">Auto (TIC apex, half height)</button>
+      <button class="btn pri" id="rtAvg" type="button">Average scans</button>
+    </div>
+    <p class="hint" id="rtInfo">Drag across the protein peak to select scans · Shift-drag to zoom · wheel to zoom · double-click to reset.</p>
+  </section>
+
+  <section class="panel">
+    <div class="ph"><h2>Spectrum (m/z)</h2>
+      <div class="tools" data-plot="mz"><button class="btn" data-a="in">＋</button><button class="btn" data-a="out">－</button><button class="btn" data-a="reset">Reset</button><button class="btn" data-a="y2">Y×2</button><button class="btn" data-a="y5">Y÷2</button><button class="btn" data-a="svg">SVG</button><button class="btn" data-a="png">PNG</button><button class="btn" data-a="csv">CSV</button></div></div>
+    <svg class="plot" id="mzPlot" aria-label="m/z spectrum"></svg>
+    <p class="hint">Drag to zoom · Shift-drag to pan · wheel to zoom · double-click to reset. The filled trace is the data, green is the model fit, dashed ticks mark the selected peak's charge states.</p>
+  </section>
+
+  <section class="panel">
+    <div class="ph"><h2>Zero-charge mass spectrum</h2>
+      <div class="tools" data-plot="mass"><button class="btn" data-a="pin" title="Keep this spectrum as the comparison reference">Pin as reference</button><button class="btn" data-a="unpin" hidden>Clear reference</button><button class="btn" data-a="in">＋</button><button class="btn" data-a="out">－</button><button class="btn" data-a="reset">Reset</button><button class="btn" data-a="y2">Y×2</button><button class="btn" data-a="y5">Y÷2</button><button class="btn" data-a="svg">SVG</button><button class="btn" data-a="png">PNG</button><button class="btn" data-a="csv">CSV</button></div></div>
+    <svg class="plot" id="massPlot" aria-label="Deconvolved mass spectrum"></svg>
+    <p class="hint">Click a peak to select it. Shaded band = centroid window (not exported). Exported SVG/PNG use the figure style chosen in section 4.</p>
+  </section>
+
+  <section class="panel" id="spPanel" hidden>
+    <div class="ph"><h2>Expected species (from sequence)</h2>
+      <div class="tools"><select id="spSort" title="Row order"><option value="obs">Observed first</option><option value="dev">By departure from expected</option></select><button class="btn" id="spCsv">CSV</button><button class="btn" id="spAll">Show all</button></div></div>
+    <p class="hint" id="spInfo"></p>
+    <div class="scroll"><table><thead><tr><th>#</th><th>Species</th><th>Observed</th><th>Average mass (Da)</th><th>Monoisotopic (Da)</th><th>Δ vs expected (Da)</th><th>Length (aa)</th></tr></thead><tbody id="spBody"></tbody></table></div>
+  </section>
+
+  <section class="panel">
+    <div class="ph"><h2>Peaks</h2>
+      <div class="tools"><button class="btn" id="pkCsv">CSV</button><button class="btn" id="pkCopy">Copy table</button></div></div>
+    <div class="scroll"><table><thead><tr><th>#</th><th>Average mass (Da)</th><th>± SD (n z)</th><th>Mono (Da) ± SD</th><th>Apex (Da)</th><th>Δ theo (Da)</th><th>Δ (ppm)</th><th>Height %</th><th>Area %</th><th>FWHM (Da)</th><th>Charges</th><th>Δ expected (Da)</th><th>Assignment (confidence; error, Da)</th><th>Note</th></tr></thead><tbody id="pkBody"><tr><td colspan="14" style="text-align:left;color:var(--mut)">No results yet.</td></tr></tbody></table></div>
+  </section>
+
+  <section class="panel" id="zPanel" hidden>
+    <div class="ph"><h2 id="zTitle">Charge-state masses</h2><div class="tools"><button class="btn" id="zCsv">CSV</button></div></div>
+    <p class="hint" id="zInfo"></p>
+    <div class="scroll"><table><thead><tr><th>z</th><th>m/z centroid</th><th>Mass (Da)</th><th>Δ mean (Da)</th><th>Rel. intensity</th><th>Mono fit (Da)</th><th>Used</th></tr></thead><tbody id="zBody"></tbody></table></div>
+  </section>
+
+  <section class="panel" id="compPanel" hidden>
+    <div class="ph"><h2>Composition (from peak areas)</h2><div class="tools"><label class="chk" style="margin:0"><input type="checkbox" id="compTent"> Include tentative</label><button class="btn" id="compCsv">CSV</button></div></div>
+    <div id="compBody" class="comp"></div>
+    <p class="hint">Relative amounts assume all species ionise and are detected equally; treat as semi-quantitative. Only confident assignments are counted (add tentative ones with the switch). <b>Unassigned / ambiguous</b> = no confident match, or near-equal alternatives that disagree on that attribute. Peaks flagged as harmonics are left out of the total.</p>
+  </section>
+
+  <section class="panel" id="cmpPanel" hidden>
+    <div class="ph"><h2>Comparison with reference</h2><div class="tools"><button class="btn" id="cmpCsv">CSV</button></div></div>
+    <p class="hint" id="cmpInfo"></p>
+    <div class="scroll"><table><thead><tr><th>Current (Da)</th><th>Reference (Da)</th><th>Δ mass (Da)</th><th>Current area %</th><th>Reference area %</th><th>Change (points)</th></tr></thead><tbody id="cmpBody"></tbody></table></div>
+  </section>
+
+  <section class="panel" id="batchPanel" hidden>
+    <div class="ph"><h2>Batch results</h2><div class="tools"><button class="btn" id="batchCsv">Summary CSV</button><button class="btn" id="batchZip">All results (ZIP)</button></div></div>
+    <p class="hint" id="batchHint">Click a row to open that file in the main view.</p>
+    <div class="scroll"><table><thead><tr><th>File</th><th>RT (min)</th><th>Scans</th><th>Main mass (Da)</th><th>± SD</th><th>Mono (Da)</th><th>Δ expected</th><th>Top assignment</th><th>Composition</th><th>R²</th><th>Peaks</th></tr></thead><tbody id="batchBody"></tbody></table></div>
+  </section>
+
+  <section class="panel">
+    <div class="ph"><h2>Charge × mass map</h2>
+      <div class="tools" data-plot="map"><button class="btn" data-a="svg">SVG</button><button class="btn" data-a="png">PNG</button><button class="btn" data-a="csv">CSV</button></div></div>
+    <svg class="plot" id="mapPlot" style="height:260px;cursor:default" aria-label="Charge by mass intensity map"></svg>
+    <p class="hint">Follows the mass-spectrum zoom. A real species shows a smooth run of consecutive charges; harmonics show alternating or sparse ones.</p>
+  </section>
+  <p class="note" id="dlNote"></p>
+</div>
+</main>
+
+<script>
+/*CORE*/
+</script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = (v, d) => Number.isFinite(v) ? v.toLocaleString('en-US', {minimumFractionDigits: d, maximumFractionDigits: d}) : '–';
+const st = { raw: null, name: '', disp: null, native: 0, res: null, peaks: [], sel: -1, pre: null, params: null, stop: false, running: false };
+let downloads = null;
+
+// ---------- palette ----------
+const probe = document.createElement('i'); probe.style.display = 'none'; document.body.appendChild(probe);
+function pal(light) {
+  if (light) return { bg:'#ffffff', ink:'#0b0b10', mut:'#5b6168', line:'#d5d9dc', acc:'#00a862', acc2:'#e0f5ea', warn:'#b45309', font:'Arial, Helvetica, sans-serif' };
+  const g = n => { probe.style.color = 'var(' + n + ')'; return getComputedStyle(probe).color; };
+  return { bg:g('--bg'), ink:g('--ink'), mut:g('--mut'), line:g('--line'), acc:g('--acc'), acc2:g('--mist'), warn:g('--warn'), font:'Inter, system-ui, sans-serif' };
+}
+
+// ---------- ticks ----------
+function niceTicks(a, b, n) {
+  const span = b - a; if (!(span > 0)) return [a];
+  const raw = span / n, p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p;
+  const step = (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * p;
+  const out = []; for (let v = Math.ceil(a / step) * step; v <= b + 1e-9 * span; v += step) out.push(+v.toFixed(10));
+  return { ticks: out, step };
+}
+const plainTick = (v, step) => { const d = Math.max(0, -Math.floor(Math.log10(step) + 1e-9)); return v.toFixed(d); };
+const tickLabel = (v, step) => { const d = Math.max(0, -Math.floor(Math.log10(step) + 1e-9)); return v.toLocaleString('en-US', {minimumFractionDigits: d, maximumFractionDigits: d}); };
+
+// ---------- generic zoomable line plot ----------
+class Plot {
+  constructor(svg, o) {
+    this.svg = svg; this.o = o; this.d = null; this.x0 = 0; this.x1 = 1; this.ymul = 1; this.m = {l:56, r:14, t:26, b:42};
+    this.bind();
+    new ResizeObserver(() => this.render()).observe(svg);
+  }
+  set(d, keepZoom) {
+    this.d = d;
+    if (!d) { this.render(); return; }
+    if (!keepZoom || !(this.x1 > this.x0)) { this.x0 = d.xmin; this.x1 = d.xmax; this.ymul = 1; }
+    this.x0 = Math.max(d.xmin, Math.min(this.x0, d.xmax)); this.x1 = Math.min(d.xmax, Math.max(this.x1, d.xmin));
+    if (!(this.x1 > this.x0)) { this.x0 = d.xmin; this.x1 = d.xmax; }
+    this.render();
+  }
+  reset() { if (!this.d) return; this.x0 = this.d.xmin; this.x1 = this.d.xmax; this.ymul = 1; this.changed(); }
+  zoom(f, cx) {
+    if (!this.d) return;
+    cx = cx ?? (this.x0 + this.x1) / 2;
+    let a = cx - (cx - this.x0) * f, b = cx + (this.x1 - cx) * f;
+    const full = this.d.xmax - this.d.xmin, minSpan = full * 1e-5;
+    if (b - a < minSpan) { a = cx - minSpan / 2; b = cx + minSpan / 2; }
+    if (b - a > full) { a = this.d.xmin; b = this.d.xmax; }
+    if (a < this.d.xmin) { b += this.d.xmin - a; a = this.d.xmin; }
+    if (b > this.d.xmax) { a -= b - this.d.xmax; b = this.d.xmax; }
+    this.x0 = Math.max(this.d.xmin, a); this.x1 = Math.min(this.d.xmax, b); this.changed();
+  }
+  setRange(a, b) { if (!this.d) return; this.x0 = Math.max(this.d.xmin, Math.min(a, b)); this.x1 = Math.min(this.d.xmax, Math.max(a, b)); this.changed(); }
+  changed() { this.render(); this.o.onZoom && this.o.onZoom(this.x0, this.x1); }
+  dims() { const w = this.svg.clientWidth || 600, h = this.svg.clientHeight || 330; return { w, h, pw: w - this.m.l - this.m.r, ph: h - this.m.t - this.m.b }; }
+  px(x, pw) { return this.m.l + (x - this.x0) / (this.x1 - this.x0) * pw; }
+  ix(px, pw) { return this.x0 + (px - this.m.l) / pw * (this.x1 - this.x0); }
+  seriesMax(s) { let mx = 0; const a = lb(s.x, this.x0), b = lb(s.x, this.x1); for (let i = Math.max(0, a - 1); i <= Math.min(s.x.length - 1, b); i++) if (s.y[i] > mx) mx = s.y[i]; return mx; }
+  visMax() {
+    let mx = 0;
+    for (const s of this.d.series) {
+      if (s.noScale || s.ownScale) continue;
+      const a = lb(s.x, this.x0), b = lb(s.x, this.x1);
+      for (let i = Math.max(0, a - 1); i <= Math.min(s.x.length - 1, b); i++) if (s.y[i] > mx) mx = s.y[i];
+    }
+    return (mx > 0 ? mx : 1) * 1.1 / this.ymul;
+  }
+  build(w, h, P, forExport) {
+    if (this.o.journal && this.o.journal() && this.d) return this.buildJ(w, h, P, forExport);
+    if (!forExport) this.m = { l: 56, r: 14, t: 26, b: 42 };
+    const m = forExport ? { l: 56, r: 14, t: 26, b: 42 } : this.m, pw = w - m.l - m.r, ph = h - m.t - m.b, d = this.d;
+    if (!d) return `<text x="${w / 2}" y="${h / 2}" text-anchor="middle" fill="${P.mut}" font-family="${P.font}" font-size="14">${esc(this.o.empty || 'No data')}</text>`;
+    const ymax = this.visMax(), mir = d.series.some(q => q.mirror), yLo = mir ? -ymax : 0;
+    const Yf = (sc, neg) => v => m.t + ph * (ymax - (neg ? -1 : 1) * Math.min(1.02 * ymax, v * sc)) / (ymax - yLo);
+    const Y = Yf(1, false);
+    let s = forExport ? `<rect width="${w}" height="${h}" fill="${P.bg}"/>` : '';
+    const xt = niceTicks(this.x0, this.x1, Math.max(3, Math.floor(pw / 90))), yt = niceTicks(yLo, ymax, mir ? 8 : 5);
+    s += `<g font-family="${P.font}" font-size="11" fill="${P.mut}">`;
+    for (const v of yt.ticks) { const y = Y(v); s += `<line x1="${m.l}" x2="${m.l + pw}" y1="${y}" y2="${y}" stroke="${P.line}" stroke-width="${v === 0 && mir ? 1.2 : 0.6}"/><text x="${m.l - 6}" y="${y + 3.5}" text-anchor="end">${tickLabel(Math.abs(v), yt.step)}</text>`; }
+    for (const v of xt.ticks) { const x = this.px(v, pw); s += `<line x1="${x}" x2="${x}" y1="${m.t + ph}" y2="${m.t + ph + 4}" stroke="${P.mut}"/><text x="${x}" y="${m.t + ph + 16}" text-anchor="middle">${tickLabel(v, xt.step)}</text>`; }
+    s += `<text x="${m.l + pw / 2}" y="${h - 6}" text-anchor="middle" font-size="12">${esc(d.xlabel)}</text>`;
+    s += `<text transform="translate(13 ${m.t + ph / 2}) rotate(-90)" text-anchor="middle" font-size="12">${esc(d.ylabel)}</text></g>`;
+    s += `<defs><clipPath id="c${this.o.id}"><rect x="${m.l}" y="${m.t - 20}" width="${pw}" height="${ph + 20}"/></clipPath></defs><g clip-path="url(#c${this.o.id})">`;
+    for (const r of d.regions || []) { const a = this.px(r.x0, pw), b = this.px(r.x1, pw); s += `<rect x="${a}" y="${m.t}" width="${Math.max(1, b - a)}" height="${ph}" fill="${P[r.c] || P.acc2}" opacity="${r.op ?? 1}"/>`; }
+    for (const se of d.series) { const om = se.ownScale ? this.seriesMax(se) : 0, sc = se.ownScale ? (om > 0 ? ymax / 1.1 / om * 1 : 1) : 1; s += `<path d="${this.path(se, pw, Yf(sc, !!se.mirror))}" fill="none" stroke="${P[se.c]}" stroke-width="${se.w || 1}" stroke-linejoin="round" opacity="${se.op ?? 1}"/>`; }
+    for (const mk of d.marks || []) {
+      if (mk.x < this.x0 || mk.x > this.x1) continue;
+      const x = this.px(mk.x, pw);
+      s += `<line x1="${x}" x2="${x}" y1="${m.t}" y2="${m.t + ph}" stroke="${P.acc}" stroke-width="0.8" stroke-dasharray="3 3"/><text x="${x}" y="${m.t - 5}" text-anchor="middle" font-family="${P.font}" font-size="10.5" fill="${P.acc}">${esc(mk.t)}</text>`;
+    }
+    // peak labels with simple collision avoidance
+    const placed = [];
+    for (const lb_ of (d.labels || []).slice().sort((a, b) => b.y - a.y)) {
+      if (lb_.x < this.x0 || lb_.x > this.x1) continue;
+      const x = this.px(lb_.x, pw), y = Math.max(m.t + 10, Y(lb_.y) - 6), wtxt = lb_.t.length * 6.4;
+      if (placed.some(p => Math.abs(p.x - x) < (p.w + wtxt) / 2 + 4 && Math.abs(p.y - y) < 13)) continue;
+      placed.push({ x, y, w: wtxt });
+      s += `<text x="${x}" y="${y}" text-anchor="middle" font-family="${P.font}" font-size="11.5" font-weight="${lb_.b ? 700 : 500}" fill="${lb_.b ? P.acc : P.ink}">${esc(lb_.t)}</text>`;
+    }
+    s += `</g><rect x="${m.l}" y="${m.t}" width="${pw}" height="${ph}" fill="none" stroke="${P.line}"/>`;
+    return s;
+  }
+  buildJ(w, h, P, ex) {
+    const d = this.d, s0 = d.series[0];
+    const fs = ex ? 20 : 13, fsT = ex ? 23 : 14, sw = ex ? 1.8 : 1.1, font = 'Arial, Helvetica, sans-serif';
+    const m = ex ? { l: 92, r: 34, t: 64, b: 84 } : { l: 62, r: 18, t: 36, b: 52 };
+    const keep = this.m; this.m = m;
+    const pw = w - m.l - m.r, ph = h - m.t - m.b, ink = ex ? '#000000' : P.ink;
+    let vm = 0; { const a = lb(s0.x, this.x0), b = lb(s0.x, this.x1); for (let i = Math.max(0, a - 1); i <= Math.min(s0.x.length - 1, b); i++) if (s0.y[i] > vm) vm = s0.y[i]; }
+    const k = vm > 0 ? 100 / vm : 1, Ym = 100 / this.ymul, mir = d.series.some(q => q.mirror), yLo = mir ? -Ym : 0;
+    const Yj = (kk, neg) => v => m.t + ph * (Ym - (neg ? -1 : 1) * Math.min(1.03 * Ym, v * kk)) / (Ym - yLo);
+    const Y = Yj(k, false), base = m.t + ph, zero = Y(0);
+    let s = ex ? `<rect width="${w}" height="${h}" fill="#ffffff"/>` : '';
+    s += `<defs><clipPath id="j${this.o.id}${ex ? 'x' : ''}"><rect x="${m.l}" y="${m.t - 30}" width="${pw}" height="${ph + 30}"/></clipPath></defs>`;
+    s += `<g clip-path="url(#j${this.o.id}${ex ? 'x' : ''})">`;
+    if (!ex) for (const r of d.regions || []) { const a = this.px(r.x0, pw), b = this.px(r.x1, pw); s += `<rect x="${a}" y="${m.t}" width="${Math.max(1, b - a)}" height="${ph}" fill="${P.acc2}"/>`; }
+    for (const se of d.series.slice(1)) {
+      if (se.ownScale) { const om = this.seriesMax(se), kk = om > 0 ? 100 / om : 1, Ys = Yj(kk, !!se.mirror), pp = this.path(se, pw, Ys), col = ex ? '#00a862' : P.acc;
+        s += se.mirror ? `<path d="${pp}L${(m.l + pw).toFixed(1)} ${zero}L${m.l} ${zero}Z" fill="${col}" stroke="${col}" stroke-width="${ex ? 0.8 : 0.6}"/>` : `<path d="${pp}" fill="none" stroke="${col}" stroke-width="${ex ? 1.6 : 1.2}"/>`; continue; }
+      s += `<path d="${this.path(se, pw, Y)}" fill="none" stroke="${ex ? '#00a862' : P.acc}" stroke-width="${ex ? 1.4 : 1}" opacity="0.85"/>`;
+    }
+    const p0 = this.path(s0, pw, Y);
+    if (p0) s += `<path d="${p0}L${(m.l + pw).toFixed(1)} ${zero}L${m.l} ${zero}Z" fill="${ink}" stroke="${ink}" stroke-width="${ex ? 0.8 : 0.6}" stroke-linejoin="round"/>`;
+    if (mir) s += `<line x1="${m.l}" x2="${m.l + pw}" y1="${zero}" y2="${zero}" stroke="${ink}" stroke-width="${ex ? 1 : 0.7}"/>`;
+    if (!ex) for (const mk of d.marks || []) { if (mk.x < this.x0 || mk.x > this.x1) continue; const x = this.px(mk.x, pw); s += `<line x1="${x}" x2="${x}" y1="${m.t}" y2="${base}" stroke="${P.acc}" stroke-width="0.8" stroke-dasharray="3 3"/><text x="${x}" y="${m.t - 6}" text-anchor="middle" font-family="${font}" font-size="10.5" fill="${P.acc}">${esc(mk.t)}</text>`; }
+    const placed = [];
+    for (const L of (d.labels || []).slice().sort((a, b) => b.y - a.y)) {
+      if (L.x < this.x0 || L.x > this.x1) continue;
+      const x = this.px(L.x, pw), y = Math.max(fs * (L.sub ? 2.3 : 1.1), Y(L.y) - fs * 0.5), wt = L.t.length * fs * 0.56;
+      const hgt = L.sub ? fs * 2.2 : fs * 1.1;
+      if (placed.some(p => Math.abs(p.x - x) < (p.w + wt) / 2 + 6 && Math.abs(p.y - y) < Math.max(p.h, hgt))) continue;
+      placed.push({ x, y, w: Math.max(wt, L.sub ? L.sub.length * fs * 0.48 : 0), h: hgt });
+      if (L.sub) s += `<text x="${x}" y="${y - fs * 1.15}" text-anchor="middle" font-family="${font}" font-size="${(fs * 0.85).toFixed(1)}" fill="${ink}">${esc(L.sub)}</text>`;
+      s += `<text x="${x}" y="${y}" text-anchor="middle" font-family="${font}" font-size="${fs}" fill="${ink}">${esc(L.t)}</text>`;
+    }
+    s += `</g>`;
+    // axes: left + bottom only, outward ticks
+    s += `<g stroke="${ink}" stroke-width="${sw}" fill="none" stroke-linecap="square"><path d="M${m.l} ${m.t - 2}V${base}H${m.l + pw}"/>`;
+    const yt = niceTicks(yLo, Ym, mir ? 8 : 5), xt = niceTicks(this.x0, this.x1, Math.max(3, Math.floor(pw / (fs * 4.6))));
+    const mant = Math.round(xt.step / Math.pow(10, Math.floor(Math.log10(xt.step)))), minor = xt.step / (mant === 2 ? 4 : 5);
+    let lab = '';
+    for (const v of yt.ticks) { if (v === 0 || (!mir && v < 0)) continue; const y = Y(v / k); s += `<path d="M${m.l - (ex ? 9 : 6)} ${y}H${m.l}"/>`; lab += `<text x="${m.l - (ex ? 14 : 9)}" y="${y + fs * 0.35}" text-anchor="end">${plainTick(Math.abs(v), yt.step)}</text>`; }
+    for (let v = Math.ceil(this.x0 / minor) * minor; v <= this.x1 + 1e-9; v += minor) { const x = this.px(v, pw); if (x < m.l - 0.5 || x > m.l + pw + 0.5) continue; s += `<path d="M${x} ${base}V${base + (ex ? 6 : 4)}"/>`; }
+    for (const v of xt.ticks) { const x = this.px(v, pw); if (x < m.l - 0.5 || x > m.l + pw + 0.5) continue; s += `<path d="M${x} ${base}V${base + (ex ? 11 : 7)}"/>`; lab += `<text x="${x}" y="${base + (ex ? 11 : 7) + fs * 1.1}" text-anchor="middle">${plainTick(v, xt.step)}</text>`; }
+    s += `</g><g font-family="${font}" font-size="${fs}" fill="${ink}">${lab}</g>`;
+    const jx = d.jx || d.xlabel;
+    s += `<text x="${m.l + pw / 2}" y="${h - (ex ? 14 : 8)}" text-anchor="middle" font-family="${font}" font-size="${fsT}" fill="${ink}">${jx === 'm/z' ? '<tspan font-style="italic">m/z</tspan>' : esc(jx)}</text>`;
+    s += `<text transform="translate(${ex ? 28 : 16} ${m.t + ph / 2}) rotate(-90)" text-anchor="middle" font-family="${font}" font-size="${fsT}" fill="${ink}">Relative abundance</text>`;
+    if (ex) this.m = keep;
+    return s;
+  }
+  path(se, pw, Y) {
+    const x = se.x, y = se.y, n = x.length; if (!n) return '';
+    const a = Math.max(0, lb(x, this.x0) - 1), b = Math.min(n - 1, lb(x, this.x1) + 1);
+    const cnt = b - a + 1, out = [];
+    if (cnt <= pw * 2.5) {
+      for (let i = a; i <= b; i++) out.push((i === a ? 'M' : 'L') + this.px(x[i], pw).toFixed(1) + ' ' + Y(y[i]).toFixed(1));
+    } else { // min/max per pixel column
+      let col = -1, mn = 0, mx = 0, first = true;
+      const flush = () => { if (col < 0) return; const X = (this.m.l + col).toFixed(1); out.push((first ? 'M' : 'L') + X + ' ' + Y(mn).toFixed(1)); out.push('L' + X + ' ' + Y(mx).toFixed(1)); first = false; };
+      for (let i = a; i <= b; i++) {
+        const c = Math.floor(this.px(x[i], pw) - this.m.l);
+        if (c !== col) { flush(); col = c; mn = mx = y[i]; } else { if (y[i] < mn) mn = y[i]; if (y[i] > mx) mx = y[i]; }
+      }
+      flush();
+    }
+    return out.join('');
+  }
+  render() {
+    const { w, h } = this.dims();
+    this.svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+    this.svg.innerHTML = this.build(w, h, pal(false), false) + `<rect id="sel${this.o.id}" x="0" y="${this.m.t}" width="0" height="${h - this.m.t - this.m.b}" fill="${pal(false).acc}" opacity="0.15"/><text id="ro${this.o.id}" x="${w - this.m.r - 4}" y="${this.m.t + 14}" text-anchor="end" font-size="11.5" font-family="Inter,sans-serif" fill="${pal(false).ink}"></text>`;
+  }
+  exportSVG(w = 1000, h = 420) {
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${this.build(w, h, pal(true), true)}</svg>`;
+  }
+  bind() {
+    const svg = this.svg; let drag = null;
+    const loc = e => { const r = svg.getBoundingClientRect(); return { x: (e.clientX - r.left) * (svg.viewBox.baseVal.width || r.width) / r.width }; };
+    svg.addEventListener('pointerdown', e => {
+      if (!this.d || e.button !== 0) return;
+      const p = loc(e), { pw } = this.dims();
+      if (p.x < this.m.l || p.x > this.m.l + pw) return;
+      drag = { sx: p.x, pan: this.o.select ? false : e.shiftKey, zoomBox: !this.o.select || e.shiftKey, x0: this.x0, x1: this.x1, id: e.pointerId, moved: false };
+      svg.setPointerCapture(e.pointerId);
+    });
+    svg.addEventListener('pointermove', e => {
+      if (!this.d) return;
+      const p = loc(e), { pw } = this.dims();
+      const ro = svg.querySelector('#ro' + this.o.id);
+      if (ro && p.x >= this.m.l && p.x <= this.m.l + pw) {
+        const xv = this.ix(p.x, pw), s0 = this.d.series[0], i = Math.min(s0.x.length - 1, lb(s0.x, xv));
+        ro.textContent = `${this.d.xname} ${xv.toFixed(this.d.xdec)}   ${s0.y[i] != null ? fmt(s0.y[i], 1) + '%' : ''}`;
+      }
+      if (!drag) return;
+      if (Math.abs(p.x - drag.sx) > 4) drag.moved = true;
+      if (drag.pan) {
+        const dx = (p.x - drag.sx) / pw * (drag.x1 - drag.x0);
+        let a = drag.x0 - dx, b = drag.x1 - dx;
+        if (a < this.d.xmin) { b += this.d.xmin - a; a = this.d.xmin; }
+        if (b > this.d.xmax) { a -= b - this.d.xmax; b = this.d.xmax; }
+        this.x0 = a; this.x1 = b; this.render();
+      } else {
+        const r = svg.querySelector('#sel' + this.o.id);
+        if (r) { const a = Math.max(this.m.l, Math.min(p.x, drag.sx)), b = Math.min(this.m.l + pw, Math.max(p.x, drag.sx)); r.setAttribute('x', a); r.setAttribute('width', b - a); }
+      }
+    });
+    const end = e => {
+      if (!drag) return;
+      const p = loc(e), { pw } = this.dims(), dr = drag; drag = null;
+      if (dr.pan) { this.changed(); return; }
+      if (dr.moved) {
+        const a = this.ix(Math.max(this.m.l, Math.min(p.x, dr.sx)), pw), b = this.ix(Math.min(this.m.l + pw, Math.max(p.x, dr.sx)), pw);
+        if (dr.zoomBox) this.setRange(a, b); else { const r = svg.querySelector('#sel' + this.o.id); if (r) r.setAttribute('width', 0); this.o.onSelect && this.o.onSelect(a, b); }
+      }
+      else { const r = svg.querySelector('#sel' + this.o.id); if (r) r.setAttribute('width', 0); this.o.onClick && this.o.onClick(this.ix(p.x, pw)); }
+    };
+    svg.addEventListener('pointerup', end);
+    svg.addEventListener('pointercancel', () => { drag = null; this.render(); });
+    svg.addEventListener('dblclick', () => this.reset());
+    svg.addEventListener('wheel', e => {
+      if (!this.d) return; e.preventDefault();
+      const p = loc(e), { pw } = this.dims();
+      this.zoom(e.deltaY > 0 ? 1.25 : 0.8, this.ix(p.x, pw));
+    }, { passive: false });
+    svg.addEventListener('pointerleave', () => { const ro = svg.querySelector('#ro' + this.o.id); if (ro) ro.textContent = ''; });
+  }
+}
+function lb(a, v) { let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] < v) lo = m + 1; else hi = m; } return lo; }
+
+// ---------- heatmap (charge x mass) ----------
+const mapState = { x0: 0, x1: 1 };
+function mapBuild(w, h, P, forExport) {
+  const r = st.res, m = { l: 56, r: 14, t: 12, b: 42 }, pw = w - m.l - m.r, ph = h - m.t - m.b;
+  if (!r) return `<text x="${w / 2}" y="${h / 2}" text-anchor="middle" fill="${P.mut}" font-family="${P.font}" font-size="14">Run a deconvolution to see the map</text>`;
+  const p = st.params, rows = r.Z;
+  const j0 = Math.max(0, Math.floor((mapState.x0 - p.massMin) / p.massStep)), j1 = Math.min(r.B - 1, Math.ceil((mapState.x1 - p.massMin) / p.massStep));
+  const cols = Math.max(2, Math.min(Math.round(pw), 1200, j1 - j0 + 1));
+  const grid = new Float64Array(cols * rows); let mx = 0;
+  for (let zi = 0; zi < rows; zi++) for (let j = j0; j <= j1; j++) {
+    const c = Math.min(cols - 1, Math.floor((j - j0) / (j1 - j0 + 1) * cols)), v = r.F[zi * r.B + j];
+    const k = (rows - 1 - zi) * cols + c; if (v > grid[k]) grid[k] = v; if (v > mx) mx = v;
+  }
+  const cv = document.createElement('canvas'); cv.width = cols; cv.height = rows;
+  const ctx = cv.getContext('2d'), img = ctx.createImageData(cols, rows);
+  const bg = forExport ? [255, 255, 255] : hexRGB(P.bg), fg = hexRGB(P.acc), dk = forExport ? [11, 11, 16] : hexRGB(P.ink);
+  for (let i = 0; i < grid.length; i++) {
+    const t = mx > 0 ? Math.sqrt(Math.max(0, grid[i] / mx - 0.003) / 0.997) : 0;
+    const c = t < 0.6 ? lerp(bg, fg, t / 0.6) : lerp(fg, dk, (t - 0.6) / 0.4 * 0.7);
+    img.data[i * 4] = c[0]; img.data[i * 4 + 1] = c[1]; img.data[i * 4 + 2] = c[2]; img.data[i * 4 + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  let s = forExport ? `<rect width="${w}" height="${h}" fill="${P.bg}"/>` : '';
+  const mA = p.massMin + (j0 - 0.5) * p.massStep, mB = p.massMin + (j1 + 0.5) * p.massStep, X = v => m.l + (v - mapState.x0) / (mapState.x1 - mapState.x0) * pw;
+  const ia = Math.max(m.l, X(mA)), ib = Math.min(m.l + pw, X(mB));
+  s += `<svg x="${m.l}" y="${m.t}" width="${pw}" height="${ph}" viewBox="${m.l} ${m.t} ${pw} ${ph}" preserveAspectRatio="none"><image href="${cv.toDataURL('image/png')}" x="${X(mA)}" y="${m.t}" width="${X(mB) - X(mA)}" height="${ph}" preserveAspectRatio="none"/></svg>`;
+  const xt = niceTicks(mapState.x0, mapState.x1, Math.max(3, Math.floor(pw / 90)));
+  const zt = niceTicks(p.zMin, p.zMax, 5);
+  s += `<g font-family="${P.font}" font-size="11" fill="${P.mut}">`;
+  for (const v of xt.ticks) { const x = m.l + (v - mapState.x0) / (mapState.x1 - mapState.x0) * pw; s += `<line x1="${x}" x2="${x}" y1="${m.t + ph}" y2="${m.t + ph + 4}" stroke="${P.mut}"/><text x="${x}" y="${m.t + ph + 16}" text-anchor="middle">${tickLabel(v, xt.step)}</text>`; }
+  for (const v of zt.ticks) { if (v < p.zMin || v > p.zMax) continue; const y = m.t + (p.zMax - v + 0.5) / rows * ph; s += `<text x="${m.l - 6}" y="${y + 3.5}" text-anchor="end">${v}</text>`; }
+  s += `<text x="${m.l + pw / 2}" y="${h - 6}" text-anchor="middle" font-size="12">Mass (Da)</text><text transform="translate(13 ${m.t + ph / 2}) rotate(-90)" text-anchor="middle" font-size="12">Charge</text></g>`;
+  s += `<rect x="${m.l}" y="${m.t}" width="${pw}" height="${ph}" fill="none" stroke="${P.line}"/>`;
+  return s;
+}
+function hexRGB(c) {
+  const ctx = hexRGB.c || (hexRGB.c = document.createElement('canvas').getContext('2d'));
+  ctx.fillStyle = '#000'; ctx.fillStyle = c; const v = ctx.fillStyle;
+  if (v[0] === '#') return [parseInt(v.slice(1, 3), 16), parseInt(v.slice(3, 5), 16), parseInt(v.slice(5, 7), 16)];
+  const m = v.match(/[\d.]+/g) || [0, 0, 0]; return [+m[0], +m[1], +m[2]];
+}
+function lerp(a, b, t) { t = Math.max(0, Math.min(1, t)); return [0, 1, 2].map(i => Math.round(a[i] + (b[i] - a[i]) * t)); }
+const mapSvg = $('mapPlot');
+function renderMap() { const w = mapSvg.clientWidth || 600, h = mapSvg.clientHeight || 260; mapSvg.setAttribute('viewBox', `0 0 ${w} ${h}`); mapSvg.innerHTML = mapBuild(w, h, pal(false), false); }
+const mapRO = new ResizeObserver(renderMap); mapRO.observe(mapSvg);
+
+// ---------- plots ----------
+const isJournal = () => $('figStyle').value === 'journal';
+const mzP = new Plot($('mzPlot'), { id: 'mz', empty: 'Load a spectrum', journal: isJournal });
+const ticP = new Plot($('ticPlot'), { id: 'tic', empty: 'Load a .raw file', select: true, onSelect: (a, b) => { $('rt0').value = a.toFixed(2); $('rt1').value = b.toFixed(2); rtUpdate(); } });
+const massP = new Plot($('massPlot'), { id: 'ms', empty: 'Run a deconvolution', journal: isJournal, onZoom: (a, b) => { mapState.x0 = a; mapState.x1 = b; renderMap(); }, onClick: x => {
+  if (!st.peaks.length) return;
+  let best = -1, bd = Infinity;
+  st.peaks.forEach((q, i) => { const dd = Math.abs(q.apex - x); if (dd < bd) { bd = dd; best = i; } });
+  if (best >= 0 && bd < (massP.x1 - massP.x0) * 0.04) selectPeak(best);
+} });
+
+function drawMz(keep) {
+  if (!st.disp) { mzP.set(null); return; }
+  const series = [{ x: st.disp.x, y: st.disp.y100, c: 'ink', w: 1 }];
+  if (st.res && st.pre && $('showFit').checked) series.push({ x: st.pre.x, y: st.fit100, c: 'acc', w: 1.2, op: 0.75, noScale: true });
+  const marks = [];
+  const q = st.peaks[st.sel];
+  if (q) for (const c of q.charges) marks.push({ x: (q.avg + c.z * PROTON) / c.z, t: String(c.z) });
+  const d = { series, marks, xmin: st.disp.x[0], xmax: st.disp.x[st.disp.x.length - 1], xlabel: 'm/z', jx: 'm/z', ylabel: 'Relative intensity (%)', xname: 'm/z', xdec: 3 };
+  if (!mzP.d) mzP.set(d); else mzP.set(d, keep);
+}
+function drawMass(keep) {
+  if (!st.res) { massP.set(null); return; }
+  const regions = [], labels = [];
+  st.peaks.forEach((q, i) => {
+    if (i === st.sel) regions.push({ x0: q.lo, x1: q.hi, c: 'acc2' });
+    const lm = $('figLabel').value;
+    if (lm !== 'none') labels.push({ x: q.apex, y: q.height, t: isJournal() ? (lm === 'apex' ? q.apex : q.avg).toFixed(2) : fmt(lm === 'apex' ? q.apex : q.avg, 1), b: !isJournal() && i === st.sel, sub: $('modAnnot').checked && q.mod && !q.mod.isRef && q.mod.matches.length ? shortMod(q.mod) : '' });
+  });
+  const r = st.res;
+  const series = [{ x: r.mass, y: st.S100, c: 'ink', w: 1.3 }];
+  if (cmp.ref) series.push({ x: cmp.ref.mass, y: cmp.ref.S100, c: 'acc', w: 1.2, ownScale: true, mirror: $('cmpMode').value === 'mirror' });
+  massP.set({ series, regions, labels, xmin: r.mass[0], xmax: r.mass[r.mass.length - 1], xlabel: 'Mass (Da)', jx: 'Mass/Da', ylabel: 'Relative intensity (%)', xname: 'Mass', xdec: 1 }, keep);
+}
+
+// ---------- data loading ----------
+function loadText(text, name) {
+  const sp = parseSpectrum(text);
+  if (sp.mz.length < 20) { setStatus('Could not read at least 20 m/z–intensity pairs from ' + (name || 'the input') + '.', true); return; }
+  rawState.raw = null; $('ticPanel').hidden = true;
+  loadData(sp, name);
+}
+function loadData(sp, name) {
+  const t0 = performance.now();
+  st.raw = sp; st.name = name; st.res = null; st.peaks = []; st.sel = -1; st.rtWarn = '';
+  st.native = medianSpacing(sp.mz);
+  $('mzMin').value = +sp.mz[0].toFixed(3); $('mzMax').value = +sp.mz[sp.mz.length - 1].toFixed(3);
+  $('dataInfo').textContent = `${name}: ${sp.mz.length.toLocaleString()} points, m/z ${fmt(sp.mz[0], 2)}–${fmt(sp.mz[sp.mz.length - 1], 2)}, median spacing ${st.native.toPrecision(3)} m/z.`;
+  // detect resolved isotopes: very narrow tallest peak
+  try {
+    const p0 = preprocess(sp.mz, sp.y, { step: dispStep(), smoothFWHM: 0, baselineWidth: 0 });
+    const e0 = estimateFWHM(p0.x, p0.y);
+    if (e0.fwhm < 0.6 && +$('smooth').value === 0) { $('smooth').value = 0.3; setStatus('Isotope structure is fully or partly resolved (tallest peak FWHM ' + e0.fwhm.toFixed(3) + ' m/z). Pre-smoothing set to 0.3 m/z so each charge state is fitted as one envelope, which gives average mass.'); }
+    else setStatus('Loaded in ' + Math.round(performance.now() - t0) + ' ms. Set the mass and charge ranges, then run.');
+  } catch (e) { setStatus(e.message, true); }
+  refreshDisp(); estimate(true);
+  $('runBtn').disabled = false;
+  drawMass(); renderTable(); renderMap(); $('kpis').hidden = true;
+}
+function dispStep() { const span = st.raw.mz[st.raw.mz.length - 1] - st.raw.mz[0]; return Math.max(st.native, span / 1.5e6); }
+function preOpts(step) { return { mzMin: +$('mzMin').value || 0, mzMax: +$('mzMax').value || 0, step, smoothFWHM: +$('smooth').value || 0, baselineWidth: +$('base').value || 0 }; }
+function refreshDisp() {
+  if (!st.raw) return;
+  try {
+    const p = preprocess(st.raw.mz, st.raw.y, preOpts(dispStep()));
+    st.disp = { x: p.x, y100: p.y.map(v => v * 100) };
+    drawMz(false);
+  } catch (e) { setStatus(e.message, true); }
+}
+function estimate(silent) {
+  if (!st.raw) return;
+  try {
+    const p = preprocess(st.raw.mz, st.raw.y, preOpts(dispStep()));
+    const e = estimateFWHM(p.x, p.y);
+    if (e.fwhm > 0 && Number.isFinite(e.fwhm)) { $('fwhm').value = +e.fwhm.toPrecision(3); if (!silent) setStatus(`Peak FWHM ≈ ${e.fwhm.toPrecision(3)} m/z, measured on the tallest peak (m/z ${e.at.toFixed(2)}) after pre-processing.`); }
+  } catch (e) { setStatus(e.message, true); }
+}
+function setStatus(t, warn) { const s = $('status'); s.textContent = t; s.className = 'note' + (warn ? ' w' : ''); }
+
+$('file').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  setStatus('Reading ' + f.name + '…');
+  const head = new Uint8Array(await f.slice(0, 20).arrayBuffer());
+  const isRaw = head[0] === 0x01 && head[1] === 0xa1 && head[2] === 0x46; // 0xa101 + "F" of UTF-16 "Finnigan"
+  if (isRaw) loadRaw(f); else loadText(await f.text(), f.name);
+});
+
+// ---------- .raw import ----------
+const rawState = { raw: null, file: null, ms1: [], rt: null, tic: null };
+async function loadRaw(file) {
+  try {
+    const t0 = performance.now();
+    const raw = await openRaw(file, t => setStatus(t + '…'));
+    setStatus('Reading scan parameters…');
+    const prm = await raw.allParams((d, n) => { $('prog').style.width = (d / n * 100).toFixed(0) + '%'; });
+    // MS1 = no master scan (DDA/DIA children carry the parent scan number)
+    const ms1 = raw.index.filter((e, i) => { const p = prm[i]; const ms = p ? p['Master Scan Number'] : undefined; return !(typeof ms === 'number' && ms > 0); });
+    if (!ms1.length) throw new Error('No MS1 scans found.');
+    // keep the dominant scan range
+    const key = e => e.low.toFixed(1) + '-' + e.high.toFixed(1), cnt = {};
+    for (const e of ms1) cnt[key(e)] = (cnt[key(e)] || 0) + 1;
+    const dom = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
+    rawState.ms1 = ms1.filter(e => key(e) === dom);
+    rawState.raw = raw; rawState.file = file;
+    rawState.rt = Float64Array.from(rawState.ms1, e => e.rt);
+    let mx = 0; for (const e of rawState.ms1) if (e.tic > mx) mx = e.tic;
+    rawState.tic = Float64Array.from(rawState.ms1, e => e.tic / mx * 100);
+    const coOK = !!raw.coefficients(await raw.params(rawState.ms1[0].scan));
+    $('ticPanel').hidden = false;
+    ticP.set({ series: [{ x: rawState.rt, y: rawState.tic, c: 'ink', w: 1.2 }], regions: [], xmin: rawState.rt[0], xmax: rawState.rt[rawState.rt.length - 1], xlabel: 'Retention time (min)', ylabel: 'TIC (%)', xname: 'RT', xdec: 2 });
+    $('dataInfo').textContent = `${file.name}: RAW v${raw.version}, ${raw.nScans} scans (${rawState.ms1.length} MS1, m/z ${dom.replace('-', '–')}), RT ${fmt(raw.index[0].rt, 2)}–${fmt(raw.index[raw.index.length - 1].rt, 2)} min.` + (Object.keys(cnt).length > 1 ? ` ${ms1.length - rawState.ms1.length} MS1 scans with a different m/z range were excluded.` : '');
+    $('prog').style.width = '0%';
+    if (!coOK) setStatus('Warning: no frequency-to-m/z calibration found in the scan trailer; m/z values may be wrong for this file.', true);
+    else setStatus(`Opened in ${Math.round(performance.now() - t0)} ms. Select the protein's elution window on the chromatogram, then press "Average scans".`);
+    autoRT();
+  } catch (e) { setStatus('Could not read ' + file.name + ': ' + (e.message || e), true); }
+}
+function rtScans() {
+  const a = Math.min(+$('rt0').value, +$('rt1').value), b = Math.max(+$('rt0').value, +$('rt1').value);
+  return rawState.ms1.filter(e => e.rt >= a && e.rt <= b);
+}
+function rtUpdate() {
+  if (!rawState.raw) return;
+  const sc = rtScans(), a = +$('rt0').value, b = +$('rt1').value;
+  ticP.d.regions = [{ x0: Math.min(a, b), x1: Math.max(a, b), c: 'acc2' }]; ticP.render();
+  $('rtInfo').textContent = sc.length ? `${sc.length} MS1 scans selected (#${sc[0].scan}–${sc[sc.length - 1].scan}, RT ${fmt(sc[0].rt, 2)}–${fmt(sc[sc.length - 1].rt, 2)} min). Drag to change · Shift-drag to zoom.` : 'No MS1 scans in this window.';
+}
+// Compare the averaged RT window with the elution width (TIC FWHM) of the tallest peak inside it.
+function rtWindowCheck(sc) {
+  const t = rawState.tic, rt = rawState.rt; if (!t || !sc.length) return '';
+  const lo = sc[0].rt, hi = sc[sc.length - 1].rt; let k = -1;
+  for (let i = 0; i < t.length; i++) if (rt[i] >= lo && rt[i] <= hi && (k < 0 || t[i] > t[k])) k = i;
+  if (k < 0) return '';
+  let l = k, r = k; while (l > 0 && t[l - 1] >= t[k] / 2) l--; while (r < t.length - 1 && t[r + 1] >= t[k] / 2) r++;
+  const fw = Math.max(rt[r] - rt[l], 1e-3), w = hi - lo;
+  if (w <= 2 * fw) return '';
+  return `The averaged window (${w.toFixed(2)} min, ${sc.length} scans) is ${(w / fw).toFixed(1)}× the elution FWHM of the main TIC peak (${fw.toFixed(2)} min, RT ${rt[l].toFixed(2)}–${rt[r].toFixed(2)}). Co-eluting species and background are averaged in; consider "Auto window" or a window around the peak of interest.`;
+}
+function autoRT() {
+  const t = rawState.tic, rt = rawState.rt; if (!t) return;
+  let k = 0; for (let i = 1; i < t.length; i++) if (t[i] > t[k]) k = i;
+  let l = k, r = k; while (l > 0 && t[l - 1] >= t[k] / 2) l--; while (r < t.length - 1 && t[r + 1] >= t[k] / 2) r++;
+  $('rt0').value = rt[l].toFixed(2); $('rt1').value = rt[r].toFixed(2); rtUpdate();
+}
+$('rtAuto').addEventListener('click', autoRT);
+for (const id of ['rt0', 'rt1']) $(id).addEventListener('change', rtUpdate);
+$('rtAvg').addEventListener('click', async () => {
+  if (!rawState.raw) return;
+  const sc = rtScans(); if (!sc.length) { setStatus('No MS1 scans in the selected RT window.', true); return; }
+  try {
+    const t0 = performance.now();
+    const sp = await averageScans(rawState.raw, sc.map(e => e.scan), (d, n) => { $('prog').style.width = (d / n * 100).toFixed(0) + '%'; setStatus(`Averaging scan ${d} / ${n}…`); });
+    $('prog').style.width = '0%';
+    const nm = `${rawState.file.name} · scans ${sc[0].scan}–${sc[sc.length - 1].scan} · RT ${sc[0].rt.toFixed(2)}–${sc[sc.length - 1].rt.toFixed(2)} min (${sc.length} averaged)`;
+    loadData(sp, nm);
+    st.rtWarn = rtWindowCheck(sc);
+    setStatus(`Averaged ${sc.length} scans in ${Math.round(performance.now() - t0)} ms. ` + (st.rtWarn ? 'Warning: ' + st.rtWarn + ' ' : '') + $('status').textContent, !!st.rtWarn);
+    if (st.rtWarn) $('dataInfo').innerHTML = esc($('dataInfo').textContent) + `<div class="warnbox">${esc(st.rtWarn)}</div>`;
+  } catch (e) { setStatus(e.message || String(e), true); }
+});
+$('usePaste').addEventListener('click', () => { const t = $('paste').value; if (!t.trim()) { setStatus('Paste a spectrum first.', true); return; } loadText(t, 'Pasted spectrum'); });
+function toText(sp) { const a = []; for (let i = 0; i < sp.mz.length; i++) a.push(sp.mz[i].toFixed(5) + ' ' + sp.y[i].toFixed(1)); return a.join('\n'); }
+$('ex1').addEventListener('click', () => {
+  const sp = makeExample({ species: [{ avg: 25000, rel: 1 }, { avg: 25162.14, rel: 0.3 }], resolution: 60000, mzMin: 800, mzMax: 1800, step: 0.004, zCentreMz: 1100, zsd: 4, noise: 0.005 });
+  Object.assign(vals, { mMin: 20000, mMax: 30000, mStep: 0.5, zMin: 10, zMax: 40, smooth: 0, base: 0, theo: 25000 }); applyVals();
+  loadText(toText(sp), 'Simulated 25 kDa protein + hexosylated form (true averages 25,000.00 and 25,162.14 Da, 30%)');
+});
+$('ex2').addEventListener('click', () => {
+  const sp = makeExample({ species: [{ avg: 148200, rel: 1 }, { avg: 148362.14, rel: 0.6 }, { avg: 148524.28, rel: 0.25 }], resolution: 1500, mzMin: 4500, mzMax: 7500, step: 0.05, zCentreMz: 5900, zsd: 2.2, noise: 0.01, baseline: 0.02 });
+  Object.assign(vals, { mMin: 140000, mMax: 160000, mStep: 2, zMin: 15, zMax: 40, smooth: 0, base: 50, theo: 148200 }); applyVals();
+  loadText(toText(sp), 'Simulated native antibody glycoforms (true averages 148,200.0, 148,362.1, 148,524.3 Da; 100:60:25)');
+});
+const vals = {};
+function applyVals() { for (const k in vals) $(k).value = vals[k]; for (const k in vals) delete vals[k]; }
+for (const id of ['mzMin', 'mzMax', 'smooth', 'base']) $(id).addEventListener('change', () => { refreshDisp(); });
+
+// ---------- run ----------
+function readParams() {
+  const g = id => +$(id).value;
+  const p = { massMin: g('mMin'), massMax: g('mMax'), massStep: g('mStep'), zMin: Math.round(g('zMin')), zMax: Math.round(g('zMax')), fwhm: g('fwhm'), iters: Math.round(g('iters')), zSmooth: g('beta'), thresh: g('thresh') };
+  const errs = [];
+  if (!(p.massMax > p.massMin)) errs.push('Mass max must exceed mass min.');
+  if (!(p.massStep > 0)) errs.push('Mass bin must be positive.');
+  if (!(p.zMin >= 1 && p.zMax >= p.zMin)) errs.push('Check the charge range.');
+  if (!(p.fwhm > 0)) errs.push('Peak FWHM must be positive.');
+  if (!(p.iters >= 1)) errs.push('Iterations must be ≥ 1.');
+  if (!(p.zSmooth >= 0 && p.zSmooth <= 1)) errs.push('β must be between 0 and 1.');
+  const gs = $('gstep').value.trim().toLowerCase();
+  p.gridStep = gs === 'auto' || gs === '' ? Math.max(st.native, p.fwhm / 8) : +gs;
+  if (!(p.gridStep > 0)) errs.push('Grid step must be "auto" or a positive number.');
+  if ((p.massMax - p.massMin) / p.massStep > 2e6) errs.push('More than 2 million mass bins: widen the bin or narrow the range.');
+  return { p, errs };
+}
+const tick = () => new Promise(r => setTimeout(r, 0));
+// core deconvolution of a spectrum (shared by single runs, sessions and batch)
+async function deconvolve(sp, p, pre0, onIter, shouldStop = () => st.stop) {
+  const pre = preprocess(sp.mz, sp.y, pre0);
+  const eng = createEngine(pre.x, pre.y, p);
+  if (!eng.work) throw new Error('No charge state of any mass in range lands inside the m/z window. Check the mass and charge ranges.');
+  const t0 = performance.now(); let done = 0, chunk = 1, stopped = false;
+  while (done < p.iters) {
+    if (shouldStop()) { stopped = true; break; }
+    const a = performance.now(); const n = Math.min(chunk, p.iters - done); eng.step(n); done += n;
+    chunk = Math.max(1, Math.round(n * 120 / Math.max(performance.now() - a, 1)));
+    onIter && onIter(done, p.iters, (performance.now() - t0) / done * (p.iters - done) / 1000, eng);
+    await tick();
+  }
+  const res = eng.result();
+  return { pre, res, stopped, time: (performance.now() - t0) / 1000, eng };
+}
+async function runDeconv() {
+  if (st.running || !st.raw) return;
+  const { p, errs } = readParams();
+  if (errs.length) { setStatus(errs.join(' '), true); return; }
+  st.running = true; st.stop = false; $('runBtn').disabled = true; $('stopBtn').disabled = false; $('prog').style.width = '0%';
+  setStatus('Preparing…'); await tick();
+  try {
+    const out = await deconvolve(st.raw, p, preOpts(p.gridStep), (done, n, eta, eng) => {
+      $('prog').style.width = (done / n * 100).toFixed(1) + '%';
+      setStatus(`Iteration ${done} / ${n}${done < n ? ' · ~' + Math.ceil(eta) + ' s left' : ''} · ${eng.B.toLocaleString()} mass bins × ${eng.Z} charges`);
+    });
+    const r = out.res;
+    st.res = r; st.pre = out.pre; st.params = p; st.time = out.time;
+    let mx = 0; for (const v of r.S) if (v > mx) mx = v;
+    st.S100 = r.S.map(v => v / (mx || 1) * 100);
+    st.fit100 = r.yhat.map(v => v * 100);
+    mapState.x0 = r.mass[0]; mapState.x1 = r.mass[r.mass.length - 1];
+    pick(); massP.d = null; drawMass(false); drawMz(true); renderMap();
+    setStatus(`${out.stopped ? 'Stopped' : 'Done'} after ${r.iter} iterations in ${st.time.toFixed(1)} s. Fit R² = ${r.r2.toFixed(4)}.` + (st.monoNote ? ' ' + st.monoNote : ''));
+  } catch (e) { setStatus(e.message || String(e), true); }
+  st.running = false; $('runBtn').disabled = false; $('stopBtn').disabled = true; $('prog').style.width = '0%';
+}
+$('runBtn').addEventListener('click', runDeconv);
+$('stopBtn').addEventListener('click', () => { st.stop = true; });
+
+// ---------- sequence → expected species ----------
+const seqState = { species: [], sites: [], showAll: false, err: '' };
+$('misAA').innerHTML = [['Q', 'Gln'], ['Y', 'Tyr'], ['F', 'Phe'], ['W', 'Trp'], ['K', 'Lys']].map(([a, n]) => `<label class="chk"><input type="checkbox" data-aa="${a}" ${'QYF'.includes(a) ? 'checked' : ''}> ${a} (${n})</label>`).join('');
+function ncaaList() {
+  const custom = parseCustomMods($('ncaaCustom').value).map(m => [String(m.d), m.n + ' (custom)']);
+  return NCAA.concat(custom).slice().sort((a, b) => a[1].localeCompare(b[1]));
+}
+function renderSites(seq) {
+  const pos = []; for (let i = 0; i < seq.length; i++) if (seq[i] === 'X') pos.push(i + 1);
+  const box = $('ncaaSites'), prev = [...box.querySelectorAll('select')].map(s => s.value), list = ncaaList();
+  if (box.dataset.n === String(pos.length) + '|' + list.length) { pos.forEach((p, k) => { const l = box.querySelector(`[data-k="${k}"] .pos`); if (l) l.textContent = `X${k + 1} · residue ${p}`; }); return; }
+  box.dataset.n = String(pos.length) + '|' + list.length;
+  box.innerHTML = pos.map((p, k) => `<div class="site" data-k="${k}"><label><span class="pos">X${k + 1} · residue ${p}</span><select data-k="${k}"><option value="">— choose ncAA —</option>${list.map(([v, n]) => `<option value="${esc(v)}|${esc(n)}">${esc(n)} (${(+v).toFixed(2)})</option>`).join('')}</select></label><canvas id="smi${k}" width="520" height="300" hidden></canvas></div>`).join('');
+  box.querySelectorAll('select').forEach((s, k) => { if (prev[k] && [...s.options].some(o => o.value === prev[k])) s.value = prev[k]; drawSmiles(k); });
+}
+function drawSmiles(k) {
+  const sel = $('ncaaSites').querySelector(`select[data-k="${k}"]`), cv = $('smi' + k); if (!sel || !cv) return;
+  const name = sel.value.split('|').slice(1).join('|'), smi = SMILES_DB[name];
+  if (!smi || typeof SmilesDrawer === 'undefined') { cv.hidden = true; return; }
+  try {
+    const dark = document.documentElement.dataset.theme === 'dark' || (!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches);
+    const d = new SmilesDrawer.Drawer({ width: 520, height: 300 });
+    SmilesDrawer.parse(smi, tree => { cv.hidden = false; d.draw(tree, cv, dark ? 'dark' : 'light', false); }, () => { cv.hidden = true; });
+  } catch { cv.hidden = true; }
+}
+function updateSeq() {
+  const seq = cleanSeq($('seq').value);
+  seqState.species = []; seqState.err = '';
+  renderSites(seq);
+  if (!seq) { $('seqInfo').textContent = 'Optional. With a sequence, expected species are generated and peaks are annotated automatically.'; $('spPanel').hidden = true; reassign(); return; }
+  const bad = checkSeq(seq);
+  if (bad) { seqState.err = `Unknown residue "${bad.a}" at position ${bad.pos}.`; $('seqInfo').textContent = seqState.err; $('spPanel').hidden = true; reassign(); return; }
+  const ncaa = [...$('ncaaSites').querySelectorAll('select')].map(s => { if (!s.value) return null; const [v, ...n] = s.value.split('|'); const name = n.join('|'); return { mw: +v, name, f: ncaaResidueFormula(name) }; });
+  const ct = $('chromType').value; $('chromCustomL').hidden = ct !== 'custom'; $('chromFragL').hidden = ct !== 'red';
+  const opt = { met: $('seqMet').value, ss: $('seqSS').value, protease: $('seqProt').value, trunc: $('seqTrunc').checked, mis: [...$('misAA').querySelectorAll('input:checked')].map(i => i.dataset.aa), ncaa, chrom: { type: ct, pos: +$('chromPos').value || 0, custom: $('chromCustom').value.trim(), frag: $('chromFrag').checked } };
+  const plain = seq.replace(/X/g, '');
+  const ext = calcExt(plain); let extN = 0;
+  ncaa.forEach(n => { if (!n) return; const e = (NCAA_EXT[n.name] || []).find(x => x.wl === 280); if (e) extN += e.eps; });
+  const infoBase = `${seq.length} aa · pI ${calcPi(plain)} · ε280 ${(ext.reduced + extN).toLocaleString()} M⁻¹cm⁻¹${ext.oxidized !== ext.reduced ? ` (${(ext.oxidized + extN).toLocaleString()} with S–S)` : ''}`;
+  try {
+    const r = buildSpecies(seq, opt);
+    seqState.species = r.species;
+    const m = r.species[0];
+    const chromTxt = r.chrom ? (r.chrom.err ? ` · chromophore: ${r.chrom.err}` : ` · chromophore ${r.chrom.triad} at ${r.chrom.pos + 1}–${r.chrom.pos + 3}`) : '';
+    $('seqInfo').textContent = `${infoBase}${chromTxt} · expected product ${fmt(m.mass, 2)} Da average${m.mono ? `, ${fmt(m.mono, 4)} Da monoisotopic (${fStr(m.formula)})` : ' (no formula: a custom ncAA has no structure, so no monoisotopic mass)'} · ${m.label}` + (r.limited ? ' · more than 3 ncAA sites: misincorporation variants omitted' : '');
+    $('theo').value = m.mass.toFixed(2); $('modRef').value = 'theo';
+    renderSpecies();
+  } catch (e) { seqState.err = e.message; $('seqInfo').textContent = infoBase + ' · ' + e.message; $('spPanel').hidden = true; }
+  reassign(); renderKpis();
+}
+function speciesObservations() {
+  // species → peaks: best assignment confident (obs), best assignment tentative (tent),
+  // or only a candidate / an unassigned best guess (poss)
+  const obs = new Map(), tent = new Map(), poss = new Map();
+  if (!st.res) return { obs, tent, poss };
+  st.peaks.forEach((q, i) => {
+    const m = q.mod; if (!m || !m.seq || /harmonic/.test(q.flag || '')) return;
+    const list = (m.monoMatches && m.monoMatches.length ? m.monoMatches : m.matches) || [];
+    list.forEach((h, k) => {
+      const tgt = k === 0 && h.tier === 'confident' ? obs : k === 0 && h.tier === 'tentative' ? tent : poss, e = { peak: i + 1, q, h, mods: h.text.slice(h.sp.label.length).replace(/^ \+ /, '') };
+      if (!tgt.has(h.sp)) tgt.set(h.sp, []); tgt.get(h.sp).push(e);
+    });
+  });
+  for (const k of obs.keys()) { tent.delete(k); poss.delete(k); }
+  for (const k of tent.keys()) poss.delete(k);
+  return { obs, tent, poss };
+}
+// row order of the expected-species table: observed (by area), tentative (by area), possible, rest
+function speciesOrder(sp, ob) {
+  const area = l => (l || []).reduce((a, e) => a + e.q.area, 0), idx = sp.map((s, i) => i);
+  if ($('spSort').value !== 'obs' || !st.res) return idx;
+  const rank = i => ob.obs.has(sp[i]) ? 0 : ob.tent.has(sp[i]) ? 1 : ob.poss.has(sp[i]) ? 2 : 3;
+  const ar = i => area(ob.obs.get(sp[i]) || ob.tent.get(sp[i]));
+  return idx.sort((a, b) => rank(a) - rank(b) || ar(b) - ar(a) || a - b);
+}
+function renderSpecies() {
+  const sp = seqState.species; if (!sp.length) { $('spPanel').hidden = true; return; }
+  $('spPanel').hidden = false;
+  const ob = speciesObservations(), { obs, tent, poss } = ob, main = sp[0];
+  const tot = st.peaks.filter(q => !/harmonic/.test(q.flag || '')).reduce((a, q) => a + q.area, 0);
+  const shown = i => seqState.showAll || i < 12 || obs.has(sp[i]) || tent.has(sp[i]) || poss.has(sp[i]);
+  const idx = speciesOrder(sp, ob).filter(shown);
+  const byObs = $('spSort').value === 'obs' && st.res;
+  $('spInfo').innerHTML = `${sp.length} species${byObs ? ', observed first (by peak area), then tentative, possible and the rest; # is the order by departure from the expected product' : ', sorted by how far each departs from the expected product (#1)'}. Average masses.` + (st.res ? ` <span class="chip">observed</span>${obs.size} confident best assignments; <span class="chip t">tentative</span>${tent.size}; <span class="chip p">possible</span>${poss.size} appear only as candidates.` + (!seqState.showAll && sp.length > 12 ? ' Observed, tentative and possible species are always listed.' : '') : '');
+  $('spAll').textContent = seqState.showAll ? 'Show fewer' : `Show all (${sp.length})`; $('spAll').hidden = sp.length <= 12;
+  const fmtObs = (list, strong) => list.map(e => `${strong ? '' : '('}peak ${e.peak}: ${fmt(e.q.avg, 2)} Da, ${e.h.err >= 0 ? '+' : ''}${Number.isFinite(e.h.ppm) && e.q.mod.monoMatches && e.q.mod.monoMatches.includes(e.h) ? e.h.ppm.toFixed(1) + ' ppm' : e.h.err.toFixed(2) + ' Da'}${e.mods ? ' + ' + esc(e.mods) : ''}${strong && tot > 0 ? ` · ${(e.q.area / tot * 100).toFixed(1)}% of area` : ''}${strong ? '' : ')'}`).join('<br>');
+  $('spBody').innerHTML = idx.map(i => { const s = sp[i], o = obs.get(s), t = tent.get(s), p = poss.get(s);
+    const cell = o ? '<span class="chip">observed</span><br>' + fmtObs(o, true) : t ? '<span class="chip t">tentative</span><br>' + fmtObs(t, true) : p ? '<span class="chip p">possible</span><br>' + fmtObs(p, false) : (st.res ? '–' : '');
+    return `<tr class="${s.main ? 'main' : ''} ${o ? 'obs' : t ? 'tent' : p ? 'poss' : ''}"><td>${i + 1}</td><td>${esc(s.label)}${s.main ? ' (expected)' : ''}</td><td class="ob">${cell}</td><td>${fmt(s.mass, 2)}</td><td>${s.mono ? fmt(s.mono, 4) : '–'}</td><td>${i ? (s.mass - main.mass >= 0 ? '+' : '') + fmt(s.mass - main.mass, 2) : '–'}</td><td>${s.len}</td></tr>`; }).join('');
+}
+$('spSort').addEventListener('change', renderSpecies);
+$('spAll').addEventListener('click', () => { seqState.showAll = !seqState.showAll; renderSpecies(); });
+$('spCsv').addEventListener('click', () => { const ob = speciesObservations(), { obs, tent, poss } = ob; const rows = [['rank', 'species', 'observed', 'observed_peaks', 'average_mass_Da', 'monoisotopic_mass_Da', 'formula', 'delta_vs_expected_Da', 'length_aa', 'expected', 'sequence']]; const m = seqState.species[0]; speciesOrder(seqState.species, ob).forEach(i => { const s = seqState.species[i], o = obs.get(s), t = tent.get(s), p = poss.get(s); rows.push([i + 1, '"' + s.label + '"', o ? 'observed (confident)' : t ? 'tentative' : p ? 'candidate only' : '', '"' + (o || t || p || []).map(e => 'peak ' + e.peak + ' ' + e.q.avg.toFixed(2) + (e.mods ? ' + ' + e.mods : '')).join('; ') + '"', s.mass.toFixed(3), s.mono ? s.mono.toFixed(4) : '', s.formula ? fStr(s.formula) : '', (s.mass - m.mass).toFixed(3), s.len, s.main ? 'yes' : '', s.seq]); }); const t = csv(rows); save(`${base()}_expected_species_${stamp()}.csv`, t, t); });
+let seqT = 0;
+$('seq').addEventListener('input', () => { clearTimeout(seqT); seqT = setTimeout(updateSeq, 250); });
+for (const id of ['seqMet', 'seqSS', 'seqProt', 'seqTrunc', 'ncaaCustom', 'chromType', 'chromPos', 'chromCustom', 'chromFrag']) $(id).addEventListener('change', updateSeq);
+$('misAA').addEventListener('change', updateSeq);
+$('ncaaSites').addEventListener('change', e => { const s = e.target.closest('select'); if (s) drawSmiles(+s.dataset.k); updateSeq(); });
+
+// ---------- peaks ----------
+const DUPN = new Set(['Disulfide bond (−2H)', 'N-terminal Met removal', 'Met removal + N-acetylation']);
+const CATS = [['adduct', 'Adducts / salts'], ['chemical', 'Chemical / handling'], ['expression', 'Expression / processing'], ['ptm', 'Biological PTMs'], ['metal', 'Bound metal ions']];
+$('modCats').innerHTML = CATS.map(([k, t]) => `<label class="chk"><input type="checkbox" data-cat="${k}" checked> ${t}</label>`).join('');
+attachModFormulas(MODS);
+function activeMods() {
+  const on = new Set([...document.querySelectorAll('#modCats input:checked')].map(i => i.dataset.cat));
+  return MODS.filter(m => on.has(m.c)).concat(parseCustomMods($('modCustom').value));
+}
+function readUI() {
+  return { thr: (+$('pThr').value || 0) / 100, win: +$('pWin').value, frac: (+$('pFrac').value || 0) / 100,
+    modOn: $('modOn').checked, seqAnnot: $('seqAnnot').checked, tol: +$('modTol').value || 1, depth: +$('modDepth').value, topN: +$('modTop').value || 3,
+    modRef: $('modRef').value, theo: +$('theo').value, mods: activeMods(),
+    mono: $('monoOn').checked, monoAn: $('monoAn').value, monoTol: +$('monoTol').value || 10, species: seqState.species };
+}
+// pick peaks, per-charge masses, annotation, optional monoisotopic fit — pure apart from the inputs
+function analysePeaks(res, pre, p, raw, ui) {
+  const peaks = pickPeaks(res.mass, res.S, { thresh: ui.thr, window: ui.win || p.massStep * 5, frac: ui.frac });
+  for (const q of peaks) {
+    const prof = chargeProfile(res, p.zMin, q.loIdx, q.hiIdx);
+    const mx = Math.max(...prof.map(c => c.v));
+    q.charges = prof.filter(c => c.v >= 0.05 * mx);
+    const sig = prof.filter(c => c.v >= 0.1 * mx);
+    const zmax = prof.reduce((a, c) => c.v > a.v ? c : a, prof[0]);
+    q.zText = sig.length ? `${sig[0].z}–${sig[sig.length - 1].z} (max ${zmax.z})` : '–';
+    q.zm = chargeMasses(q, pre, q.charges);
+  }
+  annotate(peaks, ui);
+  let note = '';
+  if (ui.mono && raw) {
+    const R = rawResolution(raw);
+    for (const q of peaks) {
+      const top = q.mod && q.mod.seq && q.mod.matches[0];
+      q.monoFit = fitMono(q, raw, R, top && top.f ? top.f : null, ui.monoAn, q.charges);
+      q.mono = q.monoFit.mono;
+    }
+    const nOK = peaks.filter(q => Number.isFinite(q.mono)).length;
+    note = nOK ? `Monoisotopic mass fitted for ${nOK} of ${peaks.length} peaks.` : `Monoisotopic fit not possible: ${peaks[0] && peaks[0].monoFit ? peaks[0].monoFit.reason : 'no peaks'} (raw peak FWHM ${R.fw0.toFixed(3)} at m/z ${R.mz0.toFixed(0)}).`;
+    annotate(peaks, ui);
+  }
+  return { peaks, note };
+}
+function annotate(peaks, ui) {
+  for (const q of peaks) q.mod = null;
+  if (!ui.modOn || !peaks.length) return;
+  if (ui.seqAnnot && ui.species.length) {
+    const main = ui.species[0], mods = ui.mods.filter(m => !DUPN.has(m.n));
+    const res = annotateWithSpecies(peaks, ui.species, mods, { tol: ui.tol, depth: ui.depth, topN: ui.topN });
+    peaks.forEach((q, i) => { q.mod = { delta: q.avg - main.mass, ref: main.mass, useTheo: true, isRef: false, seq: true, matches: res[i].matches, alts: res[i].alts, tier: res[i].tier }; });
+    const mp = peaks.filter(q => Number.isFinite(q.mono));
+    if (ui.mono && mp.length && main.mono) {
+      const rm = annotateWithSpecies(mp, ui.species, mods, { ppm: ui.monoTol, mono: true, depth: ui.depth, topN: ui.topN });
+      mp.forEach((q, i) => { q.mod.monoMatches = rm[i].matches; q.mod.monoAlts = rm[i].alts; q.mod.monoDelta = q.mono - main.mono; });
+    }
+    return;
+  }
+  const useTheo = ui.modRef === 'theo' && ui.theo > 0;
+  const ref = useTheo ? ui.theo : peaks.reduce((a, q) => q.height > a.height ? q : a, peaks[0]).avg;
+  const res = assignMods(peaks, ref, ui.mods, { tol: ui.tol, depth: ui.depth, topN: ui.topN, allowLoss: !useTheo });
+  peaks.forEach((q, i) => { q.mod = res[i]; q.mod.ref = ref; q.mod.useTheo = useTheo; });
+}
+function topMatch(q) { const m = q.mod; if (!m || m.isRef) return null; return (m.monoMatches && m.monoMatches[0]) || m.matches[0] || null; }
+function pick() {
+  if (!st.res) return;
+  const out = analysePeaks(st.res, st.pre, st.params, st.raw, readUI());
+  st.peaks = out.peaks; st.monoNote = out.note;
+  st.sel = st.peaks.length ? st.peaks.reduce((bi, q, i, a) => q.height > a[bi].height ? i : bi, 0) : -1;
+  renderTable(); renderKpis(); renderZ(); renderComp(); renderCmp(); renderSpecies();
+}
+function modText(md) {
+  const fmtH = (h, mono) => `${h.text} (${h.err >= 0 ? '+' : ''}${mono ? h.err.toFixed(4) + ' Da, ' + (h.ppm >= 0 ? '+' : '') + h.ppm.toFixed(1) + ' ppm' : h.err.toFixed(2)})`;
+  if (md.seq) {
+    const tierTxt = l => { const h = l[0]; if (!h) return ''; return h.tier === 'confident' ? 'Confident: ' : h.tier === 'tentative' ? (h.ambiguous ? 'Tentative (ambiguous): ' : 'Tentative: ') : 'Unassigned; closest candidates: '; };
+    let t = md.matches.length ? tierTxt(md.matches) + md.matches.map(h => fmtH(h, false)).join('; ') : 'Unassigned: no species or modification within tolerance';
+    if (md.monoMatches) t = (md.monoMatches.length ? 'Mono ' + tierTxt(md.monoMatches).toLowerCase() + md.monoMatches.map(h => fmtH(h, true)).join('; ') : 'Mono: no match within tolerance') + ' | Avg: ' + t;
+    return t;
+  }
+  if (md.isRef) return md.useTheo ? 'matches theoretical mass' : 'reference (tallest peak)';
+  if (!md.matches.length) return 'no match within tolerance';
+  return md.matches.map(h => fmtH(h, false)).join('; ');
+}
+function shortMod(md) { const h = (md.monoMatches && md.monoMatches[0]) || md.matches[0]; return h ? h.short || '' : ''; }
+function reassign() { if (!st.res) return; annotate(st.peaks, readUI()); renderTable(); drawMass(true); renderKpis(); renderComp(); renderSpecies(); }
+for (const id of ['modOn', 'seqAnnot', 'modRef', 'modTol', 'modDepth', 'modTop', 'modCustom', 'modAnnot', 'monoTol']) $(id).addEventListener('change', reassign);
+$('modCats').addEventListener('change', reassign);
+for (const id of ['monoOn', 'monoAn']) $(id).addEventListener('change', () => { if (st.res) { pick(); drawMass(true); drawMz(true); setStatus(st.monoNote || 'Monoisotopic mode off.'); } });
+for (const id of ['figStyle', 'figLabel', 'showFit']) $(id).addEventListener('change', () => { drawMz(true); drawMass(true); });
+$('cmpMode').addEventListener('change', () => drawMass(true));
+function selectPeak(i) { st.sel = i; renderTable(); drawMass(true); drawMz(true); renderKpis(); renderZ(); }
+const sdTxt = q => q.zm && q.zm.n ? (q.zm.n > 1 ? fmt(q.zm.sd, 2) : '–') + ` (${q.zm.n})` : '–';
+const monoTxt = q => Number.isFinite(q.mono) ? fmt(q.mono, 4) + (q.monoFit.n > 1 ? ' ± ' + q.monoFit.sd.toFixed(4) : '') + ` (${q.monoFit.n})` : (q.monoFit ? q.monoFit.reason : '–');
+function renderTable() {
+  const tb = $('pkBody');
+  if (!st.peaks.length) { tb.innerHTML = `<tr><td colspan="14" style="text-align:left;color:var(--mut)">${st.res ? 'No peaks above the threshold.' : 'No results yet.'}</td></tr>`; return; }
+  const theo = +$('theo').value;
+  tb.innerHTML = st.peaks.map((q, i) => {
+    const dd = theo > 0 ? q.avg - theo : NaN;
+    return `<tr data-i="${i}" class="${i === st.sel ? 'sel' : ''}"><td>${i + 1}</td><td><b>${fmt(q.avg, 2)}</b></td><td>${sdTxt(q)}</td><td>${esc(monoTxt(q))}</td><td>${fmt(q.apex, 2)}</td><td>${fmt(dd, 2)}</td><td>${fmt(dd / theo * 1e6, 1)}</td><td>${fmt(q.height, 1)}</td><td>${fmt(q.pct, 1)}</td><td>${fmt(q.fwhm, 1)}</td><td>${esc(q.zText)}</td><td>${q.mod ? (q.mod.isRef ? 'ref' : (q.mod.delta >= 0 ? '+' : '') + fmt(q.mod.delta, 2)) : '–'}</td><td class="a">${q.mod ? esc(modText(q.mod)) : '–'}</td><td class="f">${esc(q.flag)}</td></tr>`;
+  }).join('');
+}
+$('pkBody').addEventListener('click', e => { const tr = e.target.closest('tr[data-i]'); if (!tr) return; const i = +tr.dataset.i; selectPeak(i); const q = st.peaks[i]; const span = Math.max(50, (q.hi - q.lo) * 8); massP.setRange(q.avg - span / 2, q.avg + span / 2); });
+function renderKpis() {
+  const k = $('kpis'), q = st.peaks[st.sel];
+  if (!st.res || !q) { k.hidden = true; return; }
+  const theo = +$('theo').value;
+  const dd = theo > 0 ? `<div class="sm"><b>${(q.avg - theo >= 0 ? '+' : '') + fmt(q.avg - theo, 2)} Da</b><span>vs theoretical (${fmt((q.avg - theo) / theo * 1e6, 1)} ppm)</span></div>` : '';
+  const sd = q.zm && q.zm.n > 1 ? ` ± ${q.zm.sd.toFixed(2)}` : '';
+  const mono = Number.isFinite(q.mono) ? `<div class="sm"><b>${fmt(q.mono, 4)}${q.monoFit.n > 1 ? ' ± ' + q.monoFit.sd.toFixed(4) : ''}</b><span>monoisotopic (Da, ${q.monoFit.n} z, ${q.monoFit.src})</span></div>` : '';
+  const tm = topMatch(q);
+  k.innerHTML = `<div><b>${fmt(q.avg, 2)}${sd} Da</b><span>average mass, peak ${st.sel + 1} of ${st.peaks.length}${q.zm && q.zm.n ? ` · SD over ${q.zm.n} charge states` : ''}</span></div>${mono}<div class="sm"><b>${fmt(q.apex, 2)}</b><span>apex (Da)</span></div>${dd}${tm ? `<div class="sm"><b>${esc(tm.short || tm.text)}</b><span>best assignment · <span class="tier ${tm.tier[0]}">${tm.tier}</span></span></div>` : ''}<div class="sm"><b>${st.res.r2.toFixed(4)}</b><span>fit R² · ${st.res.iter} iterations</span></div>`;
+  k.hidden = false;
+}
+function renderZ() {
+  const q = st.peaks[st.sel]; if (!q || !q.zm) { $('zPanel').hidden = true; return; }
+  $('zPanel').hidden = false;
+  $('zTitle').textContent = `Charge-state masses · peak ${st.sel + 1} (${fmt(q.avg, 2)} Da)`;
+  const per = q.monoFit ? Object.fromEntries(q.monoFit.per.map(p => [p.z, p])) : {};
+  $('zInfo').textContent = q.zm.n ? `Each charge state's mass is the centroid of the measured signal in this peak's window at that charge. Mean of ${q.zm.n} charge states: ${fmt(q.zm.mean, 2)} ± ${q.zm.n > 1 ? q.zm.sd.toFixed(2) : '–'} Da (SEM ${q.zm.n > 1 ? q.zm.sem.toFixed(2) : '–'}); deconvolved centroid ${fmt(q.avg, 2)} Da. Charge states under 10% intensity are not used; outliers (beyond ±${q.zm.lim.toFixed(2)} Da of the median) usually mean another species overlaps at that charge.` : 'No charge state had enough signal in this window.';
+  $('zBody').innerHTML = q.zm.rows.slice().sort((a, b) => a.z - b.z).map(r => { const pm = per[r.z]; return `<tr class="${r.out ? 'out' : ''}"><td>${r.z}</td><td>${r.mz.toFixed(4)}</td><td>${fmt(r.mass, 2)}</td><td>${Number.isFinite(q.zm.mean) ? (r.mass - q.zm.mean >= 0 ? '+' : '') + (r.mass - q.zm.mean).toFixed(2) : '–'}</td><td>${(r.rel * 100).toFixed(0)}%</td><td>${pm ? (pm.ok ? fmt(pm.mono, 4) + (pm.out ? ' (outlier)' : '') : pm.resolved === false ? 'unresolved' : 'poor fit') : '–'}</td><td>${r.weak ? 'weak' : r.out ? 'outlier' : 'yes'}</td></tr>`; }).join('');
+}
+$('zCsv').addEventListener('click', () => { const q = st.peaks[st.sel]; if (!q) return; const per = q.monoFit ? Object.fromEntries(q.monoFit.per.map(p => [p.z, p])) : {}; const rows = [['z', 'mz_centroid', 'mass_Da', 'rel_intensity', 'used', 'mono_fit_Da', 'mono_fit_cosine']]; q.zm.rows.forEach(r => { const pm = per[r.z]; rows.push([r.z, r.mz.toFixed(5), r.mass.toFixed(3), r.rel.toFixed(4), r.weak ? 'weak' : r.out ? 'outlier' : 'yes', pm && pm.ok ? pm.mono.toFixed(5) : '', pm && pm.cos ? pm.cos.toFixed(4) : '']); }); const t = csv(rows); save(`${base()}_charge_states_peak${st.sel + 1}_${stamp()}.csv`, t, t); });
+function renderComp() {
+  const g = composition(st.peaks, { tentative: $('compTent').checked }); st.comp = g;
+  if (!g.length) { $('compPanel').hidden = true; return; }
+  $('compPanel').hidden = false;
+  $('compBody').innerHTML = g.map(gr => `<div><h3>${esc(gr.title)}</h3>${gr.rows.map(r => `<div class="bar2"><span>${esc(r.label)}</span><span class="t"><i style="width:${Math.max(0.5, r.pct).toFixed(1)}%"></i></span><span class="v">${r.pct.toFixed(1)}%</span></div>`).join('')}</div>`).join('');
+}
+$('compTent').addEventListener('change', renderComp);
+$('compCsv').addEventListener('click', () => { if (!st.comp) return; const rows = [['group', 'category', 'percent_of_total_area']]; st.comp.forEach(g => g.rows.forEach(r => rows.push(['"' + g.title + '"', '"' + r.label + '"', r.pct.toFixed(2)]))); const t = csv(rows); save(`${base()}_composition_${stamp()}.csv`, t, t); });
+
+// ---------- comparison with a pinned reference ----------
+const cmp = { ref: null };
+function renderCmp() {
+  const btnU = document.querySelector('.tools[data-plot=mass] [data-a=unpin]'); if (btnU) btnU.hidden = !cmp.ref;
+  if (!cmp.ref || !st.res) { $('cmpPanel').hidden = true; return; }
+  $('cmpPanel').hidden = false;
+  const tol = Math.max(+$('pWin').value || 5, 3), used = new Set(), rows = [];
+  for (const q of st.peaks) {
+    let bi = -1, bd = Infinity; cmp.ref.peaks.forEach((r, i) => { const d = Math.abs(r.avg - q.avg); if (d < bd && !used.has(i)) { bd = d; bi = i; } });
+    if (bi >= 0 && bd <= tol) { used.add(bi); const r = cmp.ref.peaks[bi]; rows.push({ cur: q.avg, ref: r.avg, d: q.avg - r.avg, cp: q.pct, rp: r.pct }); }
+    else rows.push({ cur: q.avg, ref: NaN, d: NaN, cp: q.pct, rp: 0 });
+  }
+  cmp.ref.peaks.forEach((r, i) => { if (!used.has(i)) rows.push({ cur: NaN, ref: r.avg, d: NaN, cp: 0, rp: r.pct }); });
+  rows.sort((a, b) => (Number.isFinite(a.cur) ? a.cur : a.ref) - (Number.isFinite(b.cur) ? b.cur : b.ref));
+  cmp.rows = rows;
+  $('cmpInfo').textContent = `Reference: ${cmp.ref.name}. Peaks are paired when within ${tol} Da; unpaired peaks appeared or disappeared.`;
+  $('cmpBody').innerHTML = rows.map(r => `<tr><td>${Number.isFinite(r.cur) ? fmt(r.cur, 2) : 'absent'}</td><td>${Number.isFinite(r.ref) ? fmt(r.ref, 2) : 'absent'}</td><td>${Number.isFinite(r.d) ? (r.d >= 0 ? '+' : '') + r.d.toFixed(2) : '–'}</td><td>${r.cp.toFixed(1)}</td><td>${r.rp.toFixed(1)}</td><td>${(r.cp - r.rp >= 0 ? '+' : '') + (r.cp - r.rp).toFixed(1)}</td></tr>`).join('');
+}
+$('cmpCsv').addEventListener('click', () => { if (!cmp.rows) return; const rows = [['current_Da', 'reference_Da', 'delta_mass_Da', 'current_area_pct', 'reference_area_pct', 'change_points']]; cmp.rows.forEach(r => rows.push([Number.isFinite(r.cur) ? r.cur.toFixed(3) : '', Number.isFinite(r.ref) ? r.ref.toFixed(3) : '', Number.isFinite(r.d) ? r.d.toFixed(3) : '', r.cp.toFixed(2), r.rp.toFixed(2), (r.cp - r.rp).toFixed(2)])); const t = csv(rows); save(`${base()}_comparison_${stamp()}.csv`, t, t); });
+function pinRef() {
+  if (!st.res) return note('Run a deconvolution first.');
+  cmp.ref = { name: st.name, mass: Float64Array.from(st.res.mass), S100: Float64Array.from(st.S100), peaks: st.peaks.map(q => ({ avg: q.avg, pct: q.pct, height: q.height })) };
+  renderCmp(); drawMass(true); note('Pinned as reference. Load and run another spectrum to compare.');
+}
+for (const id of ['pThr', 'pWin', 'pFrac']) $(id).addEventListener('change', () => { pick(); drawMass(true); drawMz(true); });
+$('theo').addEventListener('input', () => { reassign(); });
+$('estBtn').addEventListener('click', () => estimate(false));
+
+// ---------- exports ----------
+function stamp() { const d = new Date(), z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}`; }
+async function save(filename, data, fallbackText) {
+  if (!downloads && !window.claude) { // standalone file opened locally: ordinary browser download
+    const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type: 'text/plain' }));
+    const a = document.createElement('a'); a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000); note('Saved ' + filename + '.'); return;
+  }
+  if (!downloads) {
+    if (fallbackText != null) { try { await navigator.clipboard.writeText(fallbackText); note('Saving files is not available in this view, so ' + filename + ' was copied to the clipboard instead.'); } catch { note('Saving files is not available in this view, and the clipboard was refused.'); } }
+    else note('Saving files is not available in this view. Open the page in claude.ai in a browser to export images.');
+    return;
+  }
+  try { await downloads.save({ filename, data }); note('Saved ' + filename + '.'); }
+  catch (e) {
+    if (e && e.code === 'declined') return note('Save cancelled.');
+    if (fallbackText != null) { try { await navigator.clipboard.writeText(fallbackText); return note('Could not save (' + (e.code || 'error') + '); copied to the clipboard instead.'); } catch {} }
+    note('Could not save ' + filename + ' (' + (e && (e.code || e.message)) + ').');
+  }
+}
+function note(t) { $('dlNote').textContent = t; setStatus(t); }
+function csv(rows) { return rows.map(r => r.join(',')).join('\n') + '\n'; }
+function pngFrom(svgStr, w, h) {
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => { const c = document.createElement('canvas'); c.width = w * 2; c.height = h * 2; const x = c.getContext('2d'); x.scale(2, 2); x.drawImage(img, 0, 0); c.toBlob(b => b ? res(b) : rej(new Error('PNG encoding failed')), 'image/png'); };
+    img.onerror = () => rej(new Error('Could not render the SVG'));
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgStr);
+  });
+}
+const base = () => (rawState.file ? rawState.file.name : (st.name || 'spectrum')).replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9 _.-]+/g, '').trim().slice(0, 40).replace(/\s+/g, '_') || 'spectrum';
+function mzCSV() {
+  const rows = [['mz', 'intensity_pct']]; const d = st.disp;
+  if (st.res && st.pre) { rows[0] = ['mz', 'data_pct', 'fit_pct', 'residual_pct']; const pre = st.pre; for (let i = 0; i < pre.x.length; i++) rows.push([pre.x[i].toFixed(5), (pre.y[i] * 100).toFixed(4), st.fit100[i].toFixed(4), ((pre.y[i] * 100) - st.fit100[i]).toFixed(4)]); }
+  else for (let i = 0; i < d.x.length; i++) rows.push([d.x[i].toFixed(5), d.y100[i].toFixed(4)]);
+  return csv(rows);
+}
+function ticCSV() { const rows = [['scan', 'rt_min', 'tic', 'tic_pct']]; rawState.ms1.forEach((e, i) => rows.push([e.scan, e.rt.toFixed(5), e.tic.toExponential(6), rawState.tic[i].toFixed(4)])); return csv(rows); }
+function massCSV() { const r = st.res, rows = [['mass_Da', 'intensity_pct']]; for (let j = 0; j < r.B; j++) rows.push([r.mass[j].toFixed(3), st.S100[j].toFixed(5)]); return csv(rows); }
+function mapCSV() { const r = st.res, p = st.params, rows = [['mass_Da', ...Array.from({ length: r.Z }, (_, i) => 'z' + (p.zMin + i))]]; for (let j = 0; j < r.B; j++) { const row = [r.mass[j].toFixed(3)]; for (let zi = 0; zi < r.Z; zi++) row.push(r.F[zi * r.B + j].toExponential(4)); rows.push(row); } return csv(rows); }
+function peaksRows(peaks = st.peaks, theo = +$('theo').value) {
+  const rows = [['peak', 'average_mass_Da', 'sd_over_charge_states_Da', 'n_charge_states', 'monoisotopic_Da', 'mono_sd_Da', 'mono_n', 'apex_mass_Da', 'delta_theo_Da', 'delta_ppm', 'height_pct', 'area_pct', 'fwhm_Da', 'window_lo_Da', 'window_hi_Da', 'charges', 'reference_mass_Da', 'delta_ref_Da', 'possible_assignments', 'note']];
+  const qq = s => '"' + String(s).replace(/"/g, "'") + '"';
+  peaks.forEach((q, i) => { const dd = theo > 0 ? q.avg - theo : NaN; const mf = q.monoFit; rows.push([i + 1, q.avg.toFixed(3), q.zm && q.zm.n > 1 ? q.zm.sd.toFixed(3) : '', q.zm ? q.zm.n : '', Number.isFinite(q.mono) ? q.mono.toFixed(5) : '', mf && mf.n > 1 ? mf.sd.toFixed(5) : '', mf ? mf.n : '', q.apex.toFixed(3), Number.isFinite(dd) ? dd.toFixed(3) : '', Number.isFinite(dd) ? (dd / theo * 1e6).toFixed(2) : '', q.height.toFixed(2), q.pct.toFixed(2), q.fwhm.toFixed(2), q.lo.toFixed(2), q.hi.toFixed(2), qq(q.zText), q.mod ? q.mod.ref.toFixed(3) : '', q.mod ? q.mod.delta.toFixed(3) : '', qq(q.mod ? modText(q.mod) : ''), qq(q.flag)]); });
+  return rows;
+}
+function paramsObj() { const { p } = readParams(); return { tool: 'Intact Protein Mass Analyser (charge-smoothed Richardson-Lucy deconvolution)', exported: new Date().toString(), spectrum: st.name, preprocessing: preOpts(p.gridStep), deconvolution: p, peaks: { min_height_pct: +$('pThr').value, window_Da: +$('pWin').value, centroid_cutoff_pct: +$('pFrac').value, theoretical_Da: +$('theo').value || null }, sequence: cleanSeq($('seq').value) || null, sequence_options: { chromophore: { type: $('chromType').value, position: +$('chromPos').value || 'auto', custom: $('chromCustom').value, fragments: $('chromFrag').checked }, met: $('seqMet').value, disulfides: $('seqSS').value, protease: $('seqProt').value, truncation: $('seqTrunc').checked, misincorporation: [...$('misAA').querySelectorAll('input:checked')].map(i => i.dataset.aa), ncaa: [...$('ncaaSites').querySelectorAll('select')].map(s => s.value.split('|').slice(1).join('|') || null) }, expected_mass_Da: seqState.species[0] ? +seqState.species[0].mass.toFixed(3) : null, proton_mass: PROTON, result: st.res ? { iterations: st.res.iter, r2: st.res.r2, seconds: st.time } : null }; }
+
+document.querySelectorAll('.tools[data-plot]').forEach(tb => tb.addEventListener('click', async e => {
+  const b = e.target.closest('button[data-a]'); if (!b) return;
+  const which = tb.dataset.plot, a = b.dataset.a, P = which === 'mz' ? mzP : which === 'mass' ? massP : which === 'tic' ? ticP : null;
+  if (P && !P.d) return note('Nothing to show yet.');
+  if (which === 'map' && !st.res) return note('Run a deconvolution first.');
+  if (a === 'pin') return pinRef();
+  if (a === 'unpin') { cmp.ref = null; renderCmp(); drawMass(true); return note('Reference cleared.'); }
+  if (a === 'in') return P.zoom(0.6);
+  if (a === 'out') return P.zoom(1 / 0.6);
+  if (a === 'reset') return P.reset();
+  if (a === 'y2') { P.ymul *= 2; return P.render(); }
+  if (a === 'y5') { P.ymul = Math.max(1, P.ymul / 2); return P.render(); }
+  const W = 1000, H = which === 'map' ? 360 : (P && P.o.journal && P.o.journal()) ? 600 : 420;
+  const svgStr = P ? P.exportSVG(W, H) : `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${mapBuild(W, H, pal(true), true)}</svg>`;
+  const nm = `${base()}_${which === 'mz' ? 'mz_spectrum' : which === 'mass' ? 'mass_spectrum' : which === 'tic' ? 'TIC' : 'charge_mass_map'}_${stamp()}`;
+  if (a === 'svg') return save(nm + '.svg', svgStr, svgStr);
+  if (a === 'png') { try { return save(nm + '.png', await pngFrom(svgStr, W, H)); } catch (err) { return note(err.message); } }
+  if (a === 'csv') { const t = which === 'mz' ? mzCSV() : which === 'mass' ? massCSV() : which === 'tic' ? ticCSV() : mapCSV(); return save(nm + '.csv', t, t); }
+}));
+$('pkCsv').addEventListener('click', () => { if (!st.peaks.length) return note('No peaks yet.'); const t = csv(peaksRows()); save(`${base()}_peaks_${stamp()}.csv`, t, t); });
+$('pkCopy').addEventListener('click', async () => { if (!st.peaks.length) return note('No peaks yet.'); const t = peaksRows().map(r => r.map(v => String(v).replace(/"/g, '')).join('\t')).join('\n'); try { await navigator.clipboard.writeText(t); note('Peak table copied (tab-separated; pastes into Excel).'); } catch { note('The clipboard was refused in this view.'); } });
+$('saveP').addEventListener('click', () => { const t = JSON.stringify(paramsObj(), null, 2); save(`${base()}_parameters_${stamp()}.json`, t, t); });
+
+// ---------- session save / load ----------
+function collectInputs() {
+  const o = {};
+  document.querySelectorAll('aside input[id], aside select[id], aside textarea[id], #rt0, #rt1, #compTent, #spSort').forEach(el => { if (el.type === 'file' || el.id === 'paste') return; o[el.id] = el.type === 'checkbox' ? el.checked : el.value; });
+  o._cats = Object.fromEntries([...document.querySelectorAll('#modCats input')].map(i => [i.dataset.cat, i.checked]));
+  o._mis = Object.fromEntries([...document.querySelectorAll('#misAA input')].map(i => [i.dataset.aa, i.checked]));
+  o._ncaa = [...document.querySelectorAll('#ncaaSites select')].map(x => x.value);
+  return o;
+}
+function applyInputs(o) {
+  for (const [id, v] of Object.entries(o)) { if (id[0] === '_') continue; const el = $(id); if (!el || el.type === 'file') continue; if (el.type === 'checkbox') el.checked = !!v; else el.value = v; }
+  document.querySelectorAll('#modCats input').forEach(i => { if (o._cats && i.dataset.cat in o._cats) i.checked = o._cats[i.dataset.cat]; });
+  document.querySelectorAll('#misAA input').forEach(i => { if (o._mis && i.dataset.aa in o._mis) i.checked = o._mis[i.dataset.aa]; });
+}
+$('sessSave').addEventListener('click', () => {
+  if (!st.raw) return note('Load a spectrum first: a session stores the spectrum together with every setting.');
+  const sess = { format: 'promass-ipma-session', version: 1, saved: new Date().toString(), name: st.name, inputs: collectInputs(), rerun: !!st.res,
+    spectrum: { n: st.raw.mz.length, mz: b64enc(Float64Array.from(st.raw.mz)), y: b64enc(Float32Array.from(st.raw.y)) },
+    rawSource: rawState.file ? { file: rawState.file.name } : null, selectedPeak: st.sel,
+    reference: cmp.ref ? { name: cmp.ref.name, mass: b64enc(Float64Array.from(cmp.ref.mass)), S100: b64enc(Float32Array.from(cmp.ref.S100)), peaks: cmp.ref.peaks } : null,
+    results_summary: st.res ? { r2: st.res.r2, iterations: st.res.iter, peaks: st.peaks.map(q => ({ avg: q.avg, sd: q.zm && q.zm.sd, mono: q.mono, area_pct: q.pct, assignment: q.mod ? modText(q.mod) : '' })) } : null };
+  const t = JSON.stringify(sess);
+  save(`${base()}_session_${stamp()}.json`, t);
+});
+$('sessLoadBtn').addEventListener('click', () => $('sessLoad').click());
+$('sessLoad').addEventListener('change', async e => { const f = e.target.files[0]; if (!f) return; try { await loadSession(JSON.parse(await f.text()), f.name); } catch (err) { setStatus('Could not load session: ' + (err.message || err), true); } e.target.value = ''; });
+async function loadSession(sess, fname) {
+  if (!sess || sess.format !== 'promass-ipma-session') throw new Error('not a ProMass + IPMA session file');
+  applyInputs(sess.inputs);
+  updateSeq();
+  const sel = [...document.querySelectorAll('#ncaaSites select')]; (sess.inputs._ncaa || []).forEach((v, k) => { if (sel[k]) sel[k].value = v; });
+  updateSeq();
+  const sp = { mz: b64dec(sess.spectrum.mz, Float64Array), y: Float64Array.from(b64dec(sess.spectrum.y, Float32Array)) };
+  rawState.raw = null; rawState.file = null; $('ticPanel').hidden = true;
+  loadData(sp, sess.name);
+  applyInputs(sess.inputs); updateSeq(); refreshDisp();
+  if (sess.reference) cmp.ref = { name: sess.reference.name, mass: b64dec(sess.reference.mass, Float64Array), S100: Float64Array.from(b64dec(sess.reference.S100, Float32Array)), peaks: sess.reference.peaks };
+  setStatus(`Session ${fname} loaded (saved ${sess.saved}).` + (sess.rerun ? ' Re-running the deconvolution with the saved settings…' : ''));
+  if (sess.rerun) { await runDeconv(); if (sess.selectedPeak >= 0 && sess.selectedPeak < st.peaks.length) selectPeak(sess.selectedPeak); }
+}
+
+// ---------- report ----------
+function buildReport() {
+  const P = st.peaks, q = P[st.sel], ui = readUI(), sp = seqState.species, now = new Date();
+  const css = 'body{font:14px/1.5 Arial,Helvetica,sans-serif;color:#111;max-width:1000px;margin:24px auto;padding:0 20px}h1{font-size:24px;margin:0 0 4px}h2{font-size:17px;margin:26px 0 8px;border-bottom:1px solid #ccc;padding-bottom:3px}table{border-collapse:collapse;width:100%;font-size:12.5px}th,td{border-bottom:1px solid #ddd;padding:4px 6px;text-align:right;vertical-align:top}th:first-child,td:first-child{text-align:left}td.l,th.l{text-align:left}.k{display:flex;flex-wrap:wrap;gap:8px 28px}.k b{font-size:20px;display:block}.mut{color:#555}.bar{display:grid;grid-template-columns:16em 1fr 4em;gap:8px;align-items:center;margin:2px 0}.bar i{display:block;height:10px;background:#00a862}svg{max-width:100%;height:auto}pre{white-space:pre-wrap;font-size:11.5px;background:#f6f6f6;padding:8px}@media print{h2{break-after:avoid}table,svg{break-inside:avoid}}';
+  const e = esc, rows = [];
+  rows.push(`<h1>Intact protein MS report</h1><div class="mut">${e(now.toString())} · ProMass + IPMA</div>`);
+  rows.push(`<h2>Sample</h2><div>${e(st.name || '')}</div>${st.rtWarn ? `<p style="border-left:4px solid #c60;padding:4px 10px"><b>RT window:</b> ${e(st.rtWarn)}</p>` : ''}`);
+  if (q) rows.push(`<h2>Summary</h2><div class="k"><div><b>${fmt(q.avg, 2)}${q.zm && q.zm.n > 1 ? ' ± ' + q.zm.sd.toFixed(2) : ''} Da</b><span class="mut">average mass (main peak; SD over ${q.zm ? q.zm.n : 0} charge states)</span></div>${Number.isFinite(q.mono) ? `<div><b>${fmt(q.mono, 4)}${q.monoFit.n > 1 ? ' ± ' + q.monoFit.sd.toFixed(4) : ''} Da</b><span class="mut">monoisotopic (${q.monoFit.n} charge states)</span></div>` : ''}${sp.length ? `<div><b>${fmt(sp[0].mass, 2)} Da</b><span class="mut">expected (${e(sp[0].label)})${sp[0].mono ? ', mono ' + fmt(sp[0].mono, 4) : ''}</span></div>` : ''}<div><b>${st.res.r2.toFixed(4)}</b><span class="mut">fit R²</span></div></div>`);
+  if (sp.length) {
+    const seq = cleanSeq($('seq').value);
+    const ob = speciesObservations(), ord = speciesOrder(sp, ob), tot = P.filter(p => !/harmonic/.test(p.flag || '')).reduce((a, p) => a + p.area, 0);
+    const obsCell = s => { const l = ob.obs.get(s) || ob.tent.get(s) || ob.poss.get(s); if (!l) return '–'; const tag = ob.obs.has(s) ? '<b>observed</b>' : ob.tent.has(s) ? '<b>tentative</b>' : 'candidate only'; return tag + ': ' + l.map(x => `peak ${x.peak} (${fmt(x.q.avg, 2)}, ${x.h.err >= 0 ? '+' : ''}${x.h.err.toFixed(2)} Da${x.mods ? ' + ' + e(x.mods) : ''}${!ob.poss.has(s) && tot ? ', ' + (x.q.area / tot * 100).toFixed(1) + '%' : ''})`).join('; '); };
+    const shownR = ord.filter((i, k) => k < 15 || ob.obs.has(sp[i]) || ob.tent.has(sp[i]));
+    rows.push(`<h2>Sequence and expected species</h2><pre>${e(seq.replace(/(.{10})/g, '$1 ').replace(/(.{55})/g, '$1\n'))}</pre><div class="mut">${e($('seqInfo').textContent)}</div><table><tr><th>#</th><th class="l">Species</th><th class="l">Observed</th><th>Average (Da)</th><th>Mono (Da)</th></tr>${shownR.map(i => { const s = sp[i]; return `<tr><td>${i + 1}</td><td class="l">${e(s.label)}${s.main ? ' (expected)' : ''}</td><td class="l">${obsCell(s)}</td><td>${fmt(s.mass, 2)}</td><td>${s.mono ? fmt(s.mono, 4) : '–'}</td></tr>`; }).join('')}</table><div class="mut">${$('spSort').value === 'obs' ? 'Observed species first (by peak area). ' : ''}# = order by departure from the expected product.${sp.length > shownR.length ? ` ${sp.length - shownR.length} more species not shown.` : ''}</div>`);
+  }
+  rows.push(`<h2>Deconvolved mass spectrum</h2>${massP.exportSVG(1000, 600)}`);
+  rows.push(`<h2>m/z spectrum</h2>${mzP.exportSVG(1000, 600)}`);
+  rows.push(`<h2>Peaks</h2><table><tr><th>#</th><th>Average (Da)</th><th>± SD (n)</th><th>Mono (Da)</th><th>Area %</th><th>Charges</th><th class="l">Assignment</th></tr>${P.map((p, i) => `<tr><td>${i + 1}</td><td>${fmt(p.avg, 2)}</td><td>${sdTxt(p)}</td><td>${Number.isFinite(p.mono) ? fmt(p.mono, 4) : '–'}</td><td>${p.pct.toFixed(1)}</td><td>${e(p.zText)}</td><td class="l">${p.mod ? e(modText(p.mod)) : '–'}${p.flag ? '<br><span class="mut">' + e(p.flag) + '</span>' : ''}</td></tr>`).join('')}</table>`);
+  if (st.comp && st.comp.length) rows.push(`<h2>Composition (from peak areas)</h2>${st.comp.map(g => `<div><b>${e(g.title)}</b>${g.rows.map(r => `<div class="bar"><span>${e(r.label)}</span><span><i style="width:${r.pct.toFixed(1)}%"></i></span><span>${r.pct.toFixed(1)}%</span></div>`).join('')}</div>`).join('')}<div class="mut">Assumes equal ionisation and detection of all species (semi-quantitative). Counts ${$('compTent').checked ? 'confident and tentative' : 'only confident'} assignments; harmonic artefacts excluded from the total.</div>`);
+  if (q && q.zm && q.zm.rows.length) rows.push(`<h2>Charge-state masses (peak ${st.sel + 1})</h2><table><tr><th>z</th><th>m/z centroid</th><th>Mass (Da)</th><th>Rel. intensity</th><th>Used</th></tr>${q.zm.rows.slice().sort((a, b) => a.z - b.z).map(r => `<tr><td>${r.z}</td><td>${r.mz.toFixed(4)}</td><td>${fmt(r.mass, 2)}</td><td>${(r.rel * 100).toFixed(0)}%</td><td>${r.weak ? 'weak' : r.out ? 'outlier' : 'yes'}</td></tr>`).join('')}</table>`);
+  if (cmp.ref && cmp.rows) rows.push(`<h2>Comparison with ${e(cmp.ref.name)}</h2><table><tr><th>Current (Da)</th><th>Reference (Da)</th><th>Δ (Da)</th><th>Current %</th><th>Reference %</th></tr>${cmp.rows.map(r => `<tr><td>${Number.isFinite(r.cur) ? fmt(r.cur, 2) : 'absent'}</td><td>${Number.isFinite(r.ref) ? fmt(r.ref, 2) : 'absent'}</td><td>${Number.isFinite(r.d) ? r.d.toFixed(2) : '–'}</td><td>${r.cp.toFixed(1)}</td><td>${r.rp.toFixed(1)}</td></tr>`).join('')}</table>`);
+  rows.push(`<h2>Parameters</h2><pre>${e(JSON.stringify(paramsObj(), null, 2))}</pre>`);
+  rows.push(`<h2>Notes</h2><div class="mut">Average masses from charge-smoothed Richardson–Lucy deconvolution; average mass = intensity-weighted centroid of the deconvolved peak; SD from independent per-charge-state centroids. Assignments from intact mass are hypotheses: isobaric alternatives cannot be distinguished without MS/MS or orthogonal data. Confidence: <b>confident</b> = at most two departures from the expected product in total, at most one common modification (Na, K, H₃PO₄, oxidation, (phospho)gluconoylation, fMet, β-ME), |error| ≤ half the tolerance, and no different species within 1 score unit; <b>tentative</b> = up to two departures (a non-common modification counts as two) within the tolerance, or a confident-grade match with a different species close behind; otherwise unassigned. Score = departures + modification penalty (common 1, other 2) + ½(error / (tol/2))².</div>`);
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Intact protein MS report · ${e(st.name || '')}</title><style>${css}</style></head><body>${rows.join('\n')}</body></html>`;
+}
+$('reportBtn').addEventListener('click', () => { if (!st.res) return note('Run a deconvolution first.'); const html = buildReport(); save(`${base()}_report_${stamp()}.html`, html); });
+
+// ---------- batch ----------
+const batch = { files: [], rows: [], stop: false, running: false };
+function ms1Of(raw, prm) {
+  const ms1 = raw.index.filter((e, i) => { const p = prm[i]; const ms = p ? p['Master Scan Number'] : undefined; return !(typeof ms === 'number' && ms > 0); });
+  const key = e => e.low.toFixed(1) + '-' + e.high.toFixed(1), cnt = {};
+  for (const e of ms1) cnt[key(e)] = (cnt[key(e)] || 0) + 1;
+  const dom = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
+  return ms1.filter(e => key(e) === dom);
+}
+function autoWindow(ms1) {
+  let k = 0; for (let i = 1; i < ms1.length; i++) if (ms1[i].tic > ms1[k].tic) k = i;
+  let l = k, r = k; while (l > 0 && ms1[l - 1].tic >= ms1[k].tic / 2) l--; while (r < ms1.length - 1 && ms1[r + 1].tic >= ms1[k].tic / 2) r++;
+  return [ms1[l].rt, ms1[r].rt];
+}
+function prepFor(sp) { // pre-smoothing and peak FWHM, as the main view would choose them
+  const native = medianSpacing(sp.mz), span = sp.mz[sp.mz.length - 1] - sp.mz[0], step = Math.max(native, span / 1.5e6);
+  let smooth = +$('smooth').value || 0;
+  if (smooth === 0) { const e0 = estimateFWHM(...Object.values(preprocess(sp.mz, sp.y, { step, smoothFWHM: 0, baselineWidth: 0 })).slice(0, 2)); if (e0.fwhm < 0.6) smooth = 0.3; }
+  const pp = preprocess(sp.mz, sp.y, { step, smoothFWHM: smooth, baselineWidth: +$('base').value || 0 });
+  return { native, smooth, fwhm: estimateFWHM(pp.x, pp.y).fwhm };
+}
+function onBatchFiles(list) { batch.files = [...list].filter(f => /\.raw$/i.test(f.name)).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })); $('batchRun').disabled = !batch.files.length; $('batchInfo').textContent = batch.files.length ? `${batch.files.length} .raw file(s) selected. Uses the current pre-processing, deconvolution, peak, sequence and modification settings for every file.` : 'No .raw files in the selection.'; }
+$('batchFiles').addEventListener('change', e => onBatchFiles(e.target.files));
+$('batchDir').addEventListener('change', e => onBatchFiles(e.target.files));
+$('batchStop').addEventListener('click', () => { batch.stop = true; });
+$('batchRun').addEventListener('click', async () => {
+  if (batch.running || !batch.files.length) return;
+  const { p: p0, errs } = readParams(); if (errs.length) return setStatus(errs.join(' '), true);
+  batch.running = true; batch.stop = false; batch.rows = []; $('batchRun').disabled = true; $('batchStop').disabled = false; $('batchPanel').hidden = false; renderBatch();
+  const ui = readUI(), mode = $('batchRT').value, fixed = [Math.min(+$('rt0').value, +$('rt1').value), Math.max(+$('rt0').value, +$('rt1').value)];
+  for (let fi = 0; fi < batch.files.length && !batch.stop; fi++) {
+    const f = batch.files[fi], row = { file: f.name, status: 'running' }; batch.rows.push(row); renderBatch();
+    const pre = `File ${fi + 1} / ${batch.files.length} (${f.name})`;
+    try {
+      setStatus(pre + ': reading…'); await tick();
+      const raw = await openRaw(f); const prm = await raw.allParams(); const ms1 = ms1Of(raw, prm);
+      if (!ms1.length) throw new Error('no MS1 scans');
+      const win = mode === 'fixed' && fixed[1] > fixed[0] ? fixed : autoWindow(ms1);
+      const scans = ms1.filter(e => e.rt >= win[0] && e.rt <= win[1]); if (!scans.length) throw new Error('no MS1 scans in the RT window');
+      const sp = await averageScans(raw, scans.map(e => e.scan));
+      const pr = prepFor(sp);
+      const p = { ...p0, fwhm: pr.fwhm, gridStep: ($('gstep').value.trim().toLowerCase() === 'auto' || !$('gstep').value.trim()) ? Math.max(pr.native, pr.fwhm / 8) : +$('gstep').value };
+      const pre0 = { mzMin: 0, mzMax: 0, step: p.gridStep, smoothFWHM: pr.smooth, baselineWidth: +$('base').value || 0 };
+      const out = await deconvolve(sp, p, pre0, (d, n, eta) => { $('prog').style.width = ((fi + d / n) / batch.files.length * 100).toFixed(1) + '%'; setStatus(`${pre}: iteration ${d} / ${n}`); }, () => batch.stop);
+      const an = analysePeaks(out.res, out.pre, p, sp, ui);
+      let mx = 0; for (const v of out.res.S) if (v > mx) mx = v;
+      const main = an.peaks.reduce((a, q) => !a || q.height > a.height ? q : a, null);
+      Object.assign(row, { status: 'done', rt: win, nScans: scans.length, scanRange: [scans[0].scan, scans[scans.length - 1].scan], sp: { mz: sp.mz, y: Float32Array.from(sp.y) }, smooth: pr.smooth, fwhm: pr.fwhm, p, mass: out.res.mass, S100: out.res.S.map(v => v / (mx || 1) * 100), r2: out.res.r2, peaks: an.peaks, main, comp: composition(an.peaks, { tentative: $('compTent').checked }), species: ui.species });
+    } catch (err) { row.status = 'error'; row.error = err.message || String(err); }
+    renderBatch();
+  }
+  batch.running = false; $('batchRun').disabled = false; $('batchStop').disabled = true; $('prog').style.width = '0%';
+  setStatus(`Batch ${batch.stop ? 'stopped' : 'finished'}: ${batch.rows.filter(r => r.status === 'done').length} of ${batch.files.length} files analysed.`);
+});
+function compSummary(row) { const g = (row.comp || []).find(x => x.title === 'ncAA site') || (row.comp || []).find(x => x.title === 'Modification'); return g ? g.rows.map(r => `${r.label} ${r.pct.toFixed(0)}%`).join(', ') : ''; }
+function renderBatch() {
+  $('batchBody').innerHTML = batch.rows.map((r, i) => {
+    if (r.status !== 'done') return `<tr><td>${esc(r.file)}</td><td colspan="10" style="text-align:left">${r.status === 'error' ? 'Error: ' + esc(r.error) : 'Running…'}</td></tr>`;
+    const m = r.main, exp = r.species && r.species[0], tm = m ? topMatch(m) : null;
+    return `<tr data-b="${i}"><td>${esc(r.file)}</td><td>${r.rt[0].toFixed(2)}–${r.rt[1].toFixed(2)}</td><td>${r.nScans}</td><td><b>${m ? fmt(m.avg, 2) : '–'}</b></td><td>${m && m.zm && m.zm.n > 1 ? m.zm.sd.toFixed(2) : '–'}</td><td>${m && Number.isFinite(m.mono) ? fmt(m.mono, 4) : '–'}</td><td>${m && exp ? (m.avg - exp.mass >= 0 ? '+' : '') + (m.avg - exp.mass).toFixed(2) : '–'}</td><td>${tm ? esc(tm.text) : '–'}</td><td>${esc(compSummary(r))}</td><td>${r.r2.toFixed(3)}</td><td>${r.peaks.length}</td></tr>`;
+  }).join('');
+}
+$('batchBody').addEventListener('click', async e => {
+  const tr = e.target.closest('tr[data-b]'); if (!tr) return; const r = batch.rows[+tr.dataset.b]; if (!r || r.status !== 'done') return;
+  rawState.raw = null; rawState.file = null; $('ticPanel').hidden = true;
+  $('smooth').value = r.smooth; loadData({ mz: r.sp.mz, y: Float64Array.from(r.sp.y) }, `${r.file} · scans ${r.scanRange[0]}–${r.scanRange[1]} · RT ${r.rt[0].toFixed(2)}–${r.rt[1].toFixed(2)} min (${r.nScans} averaged)`);
+  $('fwhm').value = +r.fwhm.toPrecision(3);
+  window.scrollTo({ top: 0, behavior: 'smooth' }); await runDeconv();
+});
+function batchSummaryRows() {
+  const rows = [['file', 'rt_start_min', 'rt_end_min', 'n_scans', 'first_scan', 'last_scan', 'main_average_mass_Da', 'sd_Da', 'n_charge_states', 'main_mono_Da', 'expected_Da', 'delta_expected_Da', 'top_assignment', 'composition', 'r2', 'n_peaks', 'all_peaks_avg_Da_area_pct', 'status']];
+  const qq = s => '"' + String(s).replace(/"/g, "'") + '"';
+  for (const r of batch.rows) {
+    if (r.status !== 'done') { rows.push([qq(r.file), '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', qq(r.error || r.status)]); continue; }
+    const m = r.main, exp = r.species && r.species[0], tm = m ? topMatch(m) : null;
+    rows.push([qq(r.file), r.rt[0].toFixed(3), r.rt[1].toFixed(3), r.nScans, r.scanRange[0], r.scanRange[1], m ? m.avg.toFixed(3) : '', m && m.zm && m.zm.n > 1 ? m.zm.sd.toFixed(3) : '', m && m.zm ? m.zm.n : '', m && Number.isFinite(m.mono) ? m.mono.toFixed(5) : '', exp ? exp.mass.toFixed(3) : '', m && exp ? (m.avg - exp.mass).toFixed(3) : '', qq(tm ? tm.text : ''), qq(compSummary(r)), r.r2.toFixed(4), r.peaks.length, qq(r.peaks.map(q => q.avg.toFixed(2) + ' (' + q.pct.toFixed(1) + '%)').join('; ')), 'ok']);
+  }
+  return rows;
+}
+$('batchCsv').addEventListener('click', () => { if (!batch.rows.length) return; const t = csv(batchSummaryRows()); save(`batch_summary_${stamp()}.csv`, t, t); });
+$('batchZip').addEventListener('click', async () => {
+  const done = batch.rows.filter(r => r.status === 'done'); if (!done.length) return note('No finished batch results.');
+  setStatus('Building ZIP…'); await tick();
+  const files = [{ name: 'batch_summary.csv', data: csv(batchSummaryRows()) }];
+  const tmpSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), tp = new Plot(tmpSvg, { id: 'bz', journal: isJournal });
+  for (const r of done) {
+    const stem = r.file.replace(/\.raw$/i, '').replace(/[^A-Za-z0-9 _.-]+/g, '_');
+    files.push({ name: `${stem}/peaks.csv`, data: csv(peaksRows(r.peaks, r.species && r.species[0] ? r.species[0].mass : +$('theo').value)) });
+    const mrows = [['mass_Da', 'intensity_pct']]; for (let j = 0; j < r.mass.length; j++) mrows.push([r.mass[j].toFixed(3), r.S100[j].toFixed(5)]);
+    files.push({ name: `${stem}/mass_spectrum.csv`, data: csv(mrows) });
+    const labels = r.peaks.map(q => ({ x: q.apex, y: q.height, t: ($('figLabel').value === 'apex' ? q.apex : q.avg).toFixed(2), sub: $('modAnnot').checked && q.mod && !q.mod.isRef && q.mod.matches.length ? shortMod(q.mod) : '' }));
+    const lo = Math.min(...r.peaks.map(q => q.lo)), hi = Math.max(...r.peaks.map(q => q.hi)), pad = Math.max(50, (hi - lo) * 0.25);
+    tp.set({ series: [{ x: r.mass, y: r.S100, c: 'ink', w: 1.3 }], labels, regions: [], xmin: r.mass[0], xmax: r.mass[r.mass.length - 1], xlabel: 'Mass (Da)', jx: 'Mass/Da', ylabel: 'Relative intensity (%)', xname: 'Mass', xdec: 1 });
+    if (r.peaks.length) tp.setRange(lo - pad, hi + pad);
+    const svg = tp.exportSVG(1000, 600); files.push({ name: `${stem}/mass_spectrum.svg`, data: svg });
+    try { const png = await pngFrom(svg, 1000, 600); files.push({ name: `${stem}/mass_spectrum.png`, data: new Uint8Array(await png.arrayBuffer()) }); } catch {}
+  }
+  save(`batch_results_${stamp()}.zip`, makeZip(files));
+});
+
+// ---------- remember inputs ----------
+const KEEP = ['chromType', 'chromPos', 'chromCustom', 'monoAn', 'monoTol', 'cmpMode', 'batchRT', 'seq', 'seqMet', 'seqSS', 'seqProt', 'ncaaCustom', 'smooth', 'base', 'gstep', 'mMin', 'mMax', 'mStep', 'iters', 'zMin', 'zMax', 'fwhm', 'beta', 'thresh', 'pThr', 'pWin', 'pFrac', 'theo', 'figStyle', 'figLabel', 'modRef', 'modTol', 'modDepth', 'modTop', 'modCustom'];
+try { const s = JSON.parse(localStorage.getItem('deconv-inputs') || '{}'); for (const k of KEEP) if (s[k] != null) $(k).value = s[k]; } catch {}
+document.addEventListener('change', () => { try { const s = {}; for (const k of KEEP) s[k] = $(k).value; localStorage.setItem('deconv-inputs', JSON.stringify(s)); } catch {} });
+
+// ---------- theme switch (page only; exports always use the light/white palette) ----------
+function setTheme(t) {
+  if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
+  try { localStorage.setItem('ipma-theme', t); } catch {}
+  document.querySelectorAll('.theme button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.t === t)));
+}
+{ let t = 'auto'; try { t = localStorage.getItem('ipma-theme') || 'auto'; } catch {} document.querySelectorAll('.theme button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.t === t))); }
+document.querySelector('.theme').addEventListener('click', e => { const b = e.target.closest('button[data-t]'); if (b) setTheme(b.dataset.t); });
+// ---------- theme changes ----------
+const redraw = () => { mzP.render(); massP.render(); ticP.render(); renderMap(); document.querySelectorAll('#ncaaSites select').forEach((s, k) => drawSmiles(k)); };
+const themeMO = new MutationObserver(redraw); themeMO.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', redraw); } catch {}
+
+mzP.render(); massP.render(); renderMap();
+updateSeq();
+window.addEventListener('load', () => document.querySelectorAll('#ncaaSites select').forEach((s, k) => drawSmiles(k)));
+(async () => { try { downloads = window.claude && window.claude.use ? await window.claude.use('downloads') : null; } catch { downloads = null; } if (!downloads && window.claude) $('dlNote').textContent = 'File saving is unavailable in this view; CSV, SVG and JSON exports copy to the clipboard instead.'; else $('dlNote').textContent = ''; })();
+}
+</script>
+</body>
+</html>

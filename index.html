@@ -195,6 +195,11 @@ tr.main td{background:var(--mist);font-weight:600}
 .chip{display:inline-block;padding:1px 7px;border-radius:9px;font-size:12px;background:var(--acc);color:var(--accink);font-weight:600;margin-right:4px}
 .chip.p{background:transparent;color:var(--mut);border:1px dashed var(--mut);font-weight:500}
 #spPanel th:nth-child(3){text-align:left}
+.chip.t{background:color-mix(in srgb,var(--warn) 22%,transparent);color:var(--ink);border:1px solid var(--warn)}
+#spBody tr.tent td{background:color-mix(in srgb,var(--warn) 9%,transparent)}
+#spBody tr.tent td:first-child{box-shadow:inset 4px 0 0 var(--warn)}
+.tier{font-weight:600}.tier.c{color:var(--acc)}.tier.t{color:var(--warn)}.tier.u{color:var(--mut)}
+.warnbox{border-left:4px solid var(--warn);padding:4px 10px;margin:6px 0;font-size:13px}
 .comp{display:grid;gap:14px}
 .comp h3{font-size:14px;margin:0 0 6px}
 .bar2{display:grid;grid-template-columns:minmax(0,14em) minmax(0,1fr) 4.5em;gap:8px;align-items:center;font-size:13px;margin:3px 0}
@@ -241,7 +246,7 @@ tbody tr{cursor:pointer}
 
   <section class="panel" id="spPanel" hidden>
     <div class="ph"><h2>Expected species (from sequence)</h2>
-      <div class="tools"><button class="btn" id="spCsv">CSV</button><button class="btn" id="spAll">Show all</button></div></div>
+      <div class="tools"><select id="spSort" title="Row order"><option value="obs">Observed first</option><option value="dev">By departure from expected</option></select><button class="btn" id="spCsv">CSV</button><button class="btn" id="spAll">Show all</button></div></div>
     <p class="hint" id="spInfo"></p>
     <div class="scroll"><table><thead><tr><th>#</th><th>Species</th><th>Observed</th><th>Average mass (Da)</th><th>Monoisotopic (Da)</th><th>Δ vs expected (Da)</th><th>Length (aa)</th></tr></thead><tbody id="spBody"></tbody></table></div>
   </section>
@@ -249,7 +254,7 @@ tbody tr{cursor:pointer}
   <section class="panel">
     <div class="ph"><h2>Peaks</h2>
       <div class="tools"><button class="btn" id="pkCsv">CSV</button><button class="btn" id="pkCopy">Copy table</button></div></div>
-    <div class="scroll"><table><thead><tr><th>#</th><th>Average mass (Da)</th><th>± SD (n z)</th><th>Mono (Da) ± SD</th><th>Apex (Da)</th><th>Δ theo (Da)</th><th>Δ (ppm)</th><th>Height %</th><th>Area %</th><th>FWHM (Da)</th><th>Charges</th><th>Δ expected (Da)</th><th>Possible assignment (error, Da)</th><th>Note</th></tr></thead><tbody id="pkBody"><tr><td colspan="14" style="text-align:left;color:var(--mut)">No results yet.</td></tr></tbody></table></div>
+    <div class="scroll"><table><thead><tr><th>#</th><th>Average mass (Da)</th><th>± SD (n z)</th><th>Mono (Da) ± SD</th><th>Apex (Da)</th><th>Δ theo (Da)</th><th>Δ (ppm)</th><th>Height %</th><th>Area %</th><th>FWHM (Da)</th><th>Charges</th><th>Δ expected (Da)</th><th>Assignment (confidence; error, Da)</th><th>Note</th></tr></thead><tbody id="pkBody"><tr><td colspan="14" style="text-align:left;color:var(--mut)">No results yet.</td></tr></tbody></table></div>
   </section>
 
   <section class="panel" id="zPanel" hidden>
@@ -259,9 +264,9 @@ tbody tr{cursor:pointer}
   </section>
 
   <section class="panel" id="compPanel" hidden>
-    <div class="ph"><h2>Composition (from peak areas)</h2><div class="tools"><button class="btn" id="compCsv">CSV</button></div></div>
+    <div class="ph"><h2>Composition (from peak areas)</h2><div class="tools"><label class="chk" style="margin:0"><input type="checkbox" id="compTent"> Include tentative</label><button class="btn" id="compCsv">CSV</button></div></div>
     <div id="compBody" class="comp"></div>
-    <p class="hint">Relative amounts assume all species ionise and are detected equally; treat as semi-quantitative. Unassigned = peaks with no species match within tolerance.</p>
+    <p class="hint">Relative amounts assume all species ionise and are detected equally; treat as semi-quantitative. Only confident assignments are counted (add tentative ones with the switch). <b>Unassigned / ambiguous</b> = no confident match, or near-equal alternatives that disagree on that attribute. Peaks flagged as harmonics are left out of the total.</p>
   </section>
 
   <section class="panel" id="cmpPanel" hidden>
@@ -714,61 +719,60 @@ function makeExample(o) {
   return { mz: x, y };
 }
 
-if (typeof module !== 'undefined') module.exports = { PROTON, parseSpectrum, medianSpacing, preprocess, estimateFWHM, createEngine, pickPeaks, chargeProfile, makeExample };
 
 // ---- Known modifications / adducts (AVERAGE mass shifts, Da) ----
 // Values from average atomic weights (C 12.0107, H 1.00794, N 14.0067, O 15.9994, S 32.065, P 30.973762, Na 22.98977, K 39.0983).
 const MODS = [
   // adducts & salts
-  { n: 'Na adduct (+Na −H)', s: 'Na', d: 21.9819, c: 'adduct' },
-  { n: 'K adduct (+K −H)', s: 'K', d: 38.0904, c: 'adduct' },
+  { n: 'Na adduct (+Na −H)', s: 'Na', d: 21.9819, c: 'adduct', cm: true },
+  { n: 'K adduct (+K −H)', s: 'K', d: 38.0904, c: 'adduct', cm: true },
   { n: 'NH4 adduct', d: 17.0305, c: 'adduct' },
-  { n: 'Phosphate adduct (H3PO4)', s: 'H₃PO₄', d: 97.9952, c: 'adduct' },
+  { n: 'Phosphate adduct (H3PO4)', s: 'H₃PO₄', d: 97.9952, c: 'adduct', cm: true },
   { n: 'Sulfate adduct (H2SO4)', s: 'H₂SO₄', d: 98.0785, c: 'adduct' },
   { n: 'TFA adduct', d: 114.0233, c: 'adduct' },
   { n: 'Acetonitrile adduct', d: 41.0519, c: 'adduct' },
   // chemical / sample-handling
-  { n: 'Oxidation (+O)', s: 'Ox', d: 15.9994, c: 'chemical' },
-  { n: 'Deamidation (N/Q→D/E)', s: 'Deamid.', d: 0.9848, c: 'chemical' },
+  { n: 'Oxidation (+O)', s: 'Ox', d: 15.9994, c: 'chemical', cm: true },
+  { n: 'Deamidation (N/Q→D/E)', s: 'Deamid.', d: 0.9848, c: 'chemical', r: 'NQ' },
   { n: 'Disulfide bond (−2H)', s: 'S–S', ns: true, d: -2.0159, c: 'chemical' },
   { n: 'Water loss', s: 'H₂O', d: -18.0153, c: 'chemical' },
-  { n: 'Ammonia loss / succinimide', s: 'NH₃', d: -17.0305, c: 'chemical' },
-  { n: 'Pyro-Glu from N-term Gln', s: 'pyroGlu', ns: true, d: -17.0305, c: 'chemical' },
-  { n: 'Pyro-Glu from N-term Glu', s: 'pyroGlu', ns: true, d: -18.0153, c: 'chemical' },
+  { n: 'Ammonia loss / succinimide', s: 'NH₃', d: -17.0305, c: 'chemical', r: 'NQD' },
+  { n: 'Pyro-Glu from N-term Gln', s: 'pyroGlu', ns: true, d: -17.0305, c: 'chemical', nt: 'Q' },
+  { n: 'Pyro-Glu from N-term Glu', s: 'pyroGlu', ns: true, d: -18.0153, c: 'chemical', nt: 'E' },
   { n: 'Carbamylation (urea)', d: 43.0247, c: 'chemical' },
   { n: 'Formylation', d: 28.0101, c: 'chemical' },
-  { n: 'Carbamidomethyl (IAA)', s: 'CAM', d: 57.0513, c: 'chemical' },
-  { n: 'N-ethylmaleimide', d: 125.1253, c: 'chemical' },
-  { n: 'β-mercaptoethanol adduct', d: 76.1176, c: 'chemical' },
-  { n: 'DTT adduct', d: 152.2349, c: 'chemical' },
-  { n: 'Nitration', d: 44.9976, c: 'chemical' },
+  { n: 'Carbamidomethyl (IAA)', s: 'CAM', d: 57.0513, c: 'chemical', r: 'C' },
+  { n: 'N-ethylmaleimide', d: 125.1253, c: 'chemical', r: 'C' },
+  { n: 'β-mercaptoethanol adduct', d: 76.1176, c: 'chemical', cm: true, r: 'C' },
+  { n: 'DTT adduct', d: 152.2349, c: 'chemical', r: 'C' },
+  { n: 'Nitration', d: 44.9976, c: 'chemical', r: 'YW' },
   // expression / processing (E. coli etc.)
   { n: 'N-terminal Met removal', s: 'Met', d: -131.1926, c: 'expression' },
   { n: 'Met removal + N-acetylation', s: 'Met +Ac', d: -89.1559, c: 'expression' },
-  { n: 'Gluconoylation (His-tag, E. coli)', s: 'Gluconoyl', d: 178.1400, c: 'expression' },
-  { n: 'Phosphogluconoylation (His-tag, E. coli)', s: 'P-gluconoyl', d: 258.1199, c: 'expression' },
-  { n: 'N-formyl-Met retained', d: 28.0101, c: 'expression' },
+  { n: 'Gluconoylation (His-tag, E. coli)', s: 'Gluconoyl', d: 178.1400, c: 'expression', cm: true, tag: 'HHHHHH' },
+  { n: 'Phosphogluconoylation (His-tag, E. coli)', s: 'P-gluconoyl', d: 258.1199, c: 'expression', cm: true, tag: 'HHHHHH' },
+  { n: 'N-formyl-Met retained', d: 28.0101, c: 'expression', cm: true, nt: 'M' },
   // biological PTMs
   { n: 'Acetylation', s: 'Ac', d: 42.0367, c: 'ptm' },
-  { n: 'Methylation', s: 'Me', d: 14.0266, c: 'ptm' },
-  { n: 'Dimethylation', s: 'Me₂', d: 28.0532, c: 'ptm' },
-  { n: 'Trimethylation', s: 'Me₃', d: 42.0797, c: 'ptm' },
-  { n: 'Phosphorylation', s: 'Phospho', d: 79.9799, c: 'ptm' },
-  { n: 'Sulfation', d: 80.0632, c: 'ptm' },
+  { n: 'Methylation', s: 'Me', d: 14.0266, c: 'ptm', r: 'KR' },
+  { n: 'Dimethylation', s: 'Me₂', d: 28.0532, c: 'ptm', r: 'KR' },
+  { n: 'Trimethylation', s: 'Me₃', d: 42.0797, c: 'ptm', r: 'K' },
+  { n: 'Phosphorylation', s: 'Phospho', d: 79.9799, c: 'ptm', r: 'STY' },
+  { n: 'Sulfation', d: 80.0632, c: 'ptm', r: 'Y' },
   { n: 'Hexose (glycation / Hex)', s: 'Hex', d: 162.1406, c: 'ptm' },
-  { n: 'HexNAc', d: 203.1925, c: 'ptm' },
+  { n: 'HexNAc', d: 203.1925, c: 'ptm', r: 'STN' },
   { n: 'NeuAc (sialic acid)', d: 291.2546, c: 'ptm' },
-  { n: 'Cysteinylation', d: 119.1442, c: 'ptm' },
-  { n: 'Glutathionylation', d: 305.3076, c: 'ptm' },
+  { n: 'Cysteinylation', d: 119.1442, c: 'ptm', r: 'C' },
+  { n: 'Glutathionylation', d: 305.3076, c: 'ptm', r: 'C' },
   { n: 'Myristoylation', d: 210.3556, c: 'ptm' },
-  { n: 'Palmitoylation', d: 238.4088, c: 'ptm' },
-  { n: 'Farnesylation', d: 204.3511, c: 'ptm' },
-  { n: 'Geranylgeranylation', d: 272.4681, c: 'ptm' },
-  { n: 'Lipoylation', d: 188.3027, c: 'ptm' },
-  { n: 'Biotinylation', d: 226.2954, c: 'ptm' },
-  { n: 'GlyGly (ubiquitin remnant)', s: 'GG', d: 114.1026, c: 'ptm' },
+  { n: 'Palmitoylation', d: 238.4088, c: 'ptm', r: 'C' },
+  { n: 'Farnesylation', d: 204.3511, c: 'ptm', r: 'C' },
+  { n: 'Geranylgeranylation', d: 272.4681, c: 'ptm', r: 'C' },
+  { n: 'Lipoylation', d: 188.3027, c: 'ptm', r: 'K' },
+  { n: 'Biotinylation', d: 226.2954, c: 'ptm', r: 'K' },
+  { n: 'GlyGly (ubiquitin remnant)', s: 'GG', d: 114.1026, c: 'ptm', r: 'K' },
   { n: 'ADP-ribosylation', d: 541.3005, c: 'ptm' },
-  { n: 'Citrullination', d: 0.9848, c: 'ptm' },
+  { n: 'Citrullination', d: 0.9848, c: 'ptm', r: 'R' },
   { n: 'C-terminal amidation', d: -0.9848, c: 'ptm' },
   // metal ions bound (replacing protons for charge balance: M(n+) − n·H)
   { n: 'Ni²⁺ (−2H)', s: 'Ni²⁺', d: 56.6775, c: 'metal' },
@@ -813,154 +817,6 @@ function parseCustomMods(text) {
   }
   return out;
 }
-if (typeof module !== 'undefined') Object.assign(module.exports, { MODS, assignMods, parseCustomMods });
-
-// ===== Chemistry: elements, formulas, SMILES → formula, isotope patterns =====
-// Isotope masses and abundances: IUPAC/NIST representative values.
-const ELEM = {
-  H: [[1.00782503207, 0.999885], [2.0141017778, 0.000115]],
-  C: [[12, 0.9893], [13.0033548378, 0.0107]],
-  N: [[14.0030740048, 0.99636], [15.0001088982, 0.00364]],
-  O: [[15.99491461956, 0.99757], [16.99913170, 0.00038], [17.9991610, 0.00205]],
-  S: [[31.97207100, 0.9499], [32.97145876, 0.0075], [33.96786690, 0.0425], [35.96708076, 0.0001]],
-  P: [[30.97376163, 1]], F: [[18.99840322, 1]], I: [[126.904473, 1]],
-  Cl: [[34.96885268, 0.7576], [36.96590259, 0.2424]],
-  Br: [[78.9183371, 0.5069], [80.9162906, 0.4931]],
-  Se: [[73.9224764, 0.0089], [75.9192136, 0.0937], [76.9199140, 0.0763], [77.9173091, 0.2377], [79.9165213, 0.4961], [81.9166994, 0.0873]],
-  B: [[10.0129370, 0.199], [11.0093054, 0.801]],
-  Si: [[27.9769265325, 0.92223], [28.976494700, 0.04685], [29.97377017, 0.03092]],
-  Na: [[22.9897692809, 1]],
-  K: [[38.96370668, 0.932581], [39.96399848, 0.000117], [40.96182576, 0.067302]],
-  Ni: [[57.9353429, 0.680769], [59.9307864, 0.262231], [60.9310560, 0.011399], [61.9283451, 0.036345], [63.9279660, 0.009256]],
-  Zn: [[63.9291422, 0.4917], [65.9260334, 0.2773], [66.9271273, 0.0404], [67.9248442, 0.1845], [69.9253193, 0.0061]], // IUPAC 2013
-  Cu: [[62.9295975, 0.6915], [64.9277895, 0.3085]],
-  Ca: [[39.96259098, 0.96941], [41.95861801, 0.00647], [42.9587666, 0.00135], [43.9554818, 0.02086], [45.9536926, 0.00004], [47.952534, 0.00187]],
-  Mg: [[23.985041700, 0.7899], [24.98583692, 0.1000], [25.982592929, 0.1101]],
-  Fe: [[53.9396105, 0.05845], [55.9349375, 0.91754], [56.9353940, 0.02119], [57.9332756, 0.00282]],
-  Co: [[58.9331950, 1]], Mn: [[54.9380451, 1]]
-};
-const MONO = {}, AVG = {};
-for (const [e, iso] of Object.entries(ELEM)) { MONO[e] = iso.reduce((a, b) => b[1] > 0 && (a === null || b[0] < a) ? b[0] : a, null); let s = 0, w = 0; for (const [m, p] of iso) { s += m * p; w += p; } AVG[e] = s / w; }
-// lightest isotope is the monoisotopic one for every element listed except where it's rare (convention: most abundant lightest); keep lightest
-const ELECTRON = 0.00054857990946;
-
-function parseFormula(str) { // "C6H12O6", "C2H-1Na", "H-2"
-  const f = {}; const re = /([A-Z][a-z]?)(-?\d*)/g; let m, any = false;
-  while ((m = re.exec(str))) { if (!m[0]) break; if (!(m[1] in ELEM)) throw new Error('Unknown element ' + m[1]); f[m[1]] = (f[m[1]] || 0) + (m[2] === '' ? 1 : m[2] === '-' ? -1 : +m[2]); any = true; }
-  if (!any) throw new Error('Empty formula'); return f;
-}
-function fAdd(a, b, k = 1) { const o = { ...a }; for (const e in b) { o[e] = (o[e] || 0) + k * b[e]; if (!o[e]) delete o[e]; } return o; }
-function fMono(f) { let m = 0; for (const e in f) m += MONO[e] * f[e]; return m; }
-function fAvg(f) { let m = 0; for (const e in f) m += AVG[e] * f[e]; return m; }
-function fStr(f) { const order = ['C', 'H', 'N', 'O', 'S', 'P', 'Se']; const ks = Object.keys(f).sort((a, b) => { const ia = order.indexOf(a), ib = order.indexOf(b); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b); }); return ks.map(e => e + (f[e] === 1 ? '' : f[e])).join(''); }
-
-// SMILES → molecular formula (organic subset + bracket atoms; implicit H from default valences;
-// aromatic atoms: used valence = Σ non-aromatic bond orders + n(aromatic bonds) + 1)
-function smilesFormula(smi) {
-  const VAL = { B: [3], C: [4], N: [3, 5], O: [2], P: [3, 5], S: [2, 4, 6], F: [1], Cl: [1], Br: [1], I: [1] };
-  const atoms = [], stack = [], ring = {}; let prev = -1, bond = 1, explicit = false, i = 0;
-  const link = (a, b, ord) => { for (const x of [a, b]) { if (ord === 1.5) atoms[x].na++; else atoms[x].s += ord; } };
-  const add = (el, arom, h, br) => {
-    atoms.push({ el, arom, h, br, na: 0, s: 0 }); const id = atoms.length - 1;
-    if (prev >= 0) link(prev, id, explicit ? (bond === 1.5 ? 1.5 : bond) : (arom && atoms[prev].arom ? 1.5 : 1));
-    prev = id; bond = 1; explicit = false;
-  };
-  while (i < smi.length) {
-    const c = smi[i];
-    if (c === '(') { stack.push(prev); i++; continue; }
-    if (c === ')') { prev = stack.pop(); i++; continue; }
-    if (c === '-' || c === '=' || c === '#' || c === ':') { bond = { '-': 1, '=': 2, '#': 3, ':': 1.5 }[c]; explicit = true; i++; continue; }
-    if (c === '/' || c === '\\') { i++; continue; }
-    if (c === '.') { prev = -1; i++; continue; }
-    if (c === '[') {
-      const j = smi.indexOf(']', i), t = smi.slice(i + 1, j); i = j + 1;
-      const m = t.match(/^(\d*)([A-Z][a-z]?|[a-z]{1,2})(@*)(H\d*)?/);
-      if (!m) throw new Error('Bad bracket atom [' + t + ']');
-      let el = m[2], arom = false; if (el[0] === el[0].toLowerCase()) { arom = true; el = el[0].toUpperCase() + el.slice(1); }
-      add(el, arom, m[4] ? (m[4] === 'H' ? 1 : +m[4].slice(1)) : 0, true); continue;
-    }
-    if (/\d/.test(c) || c === '%') {
-      let num; if (c === '%') { num = smi.slice(i + 1, i + 3); i += 3; } else { num = c; i++; }
-      if (ring[num]) { const r = ring[num]; const ord = explicit ? bond : (r.explicit ? r.bond : (atoms[r.a].arom && atoms[prev].arom ? 1.5 : 1)); link(r.a, prev, ord); delete ring[num]; }
-      else ring[num] = { a: prev, bond, explicit };
-      bond = 1; explicit = false; continue;
-    }
-    const two = smi.slice(i, i + 2);
-    if (two === 'Cl' || two === 'Br') { add(two, false, null, false); i += 2; continue; }
-    if ('BCNOPSFI'.includes(c)) { add(c, false, null, false); i++; continue; }
-    if ('bcnops'.includes(c)) { add(c.toUpperCase(), true, null, false); i++; continue; }
-    throw new Error('Unsupported SMILES character "' + c + '"');
-  }
-  const f = {};
-  for (const a of atoms) {
-    f[a.el] = (f[a.el] || 0) + 1;
-    let h = a.h;
-    if (!a.br) {
-      const vals = VAL[a.el] || [0];
-      if (a.arom) { const used = a.s + a.na + 1; h = used <= vals[0] ? vals[0] - used : 0; }
-      else { const used = a.s, v = vals.find(x => x >= used); h = v === undefined ? 0 : v - used; }
-    }
-    if (h) f.H = (f.H || 0) + h;
-  }
-  return f;
-}
-
-// Aggregated isotope distribution (peaks at nominal shifts k with intensity-weighted exact masses)
-function isotopePattern(f, maxPeaks = 200, cut = 1e-9) {
-  let P = [1], M = [0]; // P[k]: probability, M[k]: probability-weighted mass
-  const conv = (A, Am, B, Bm) => { const n = Math.min(A.length + B.length - 1, maxPeaks), P2 = new Float64Array(n), M2 = new Float64Array(n); for (let i = 0; i < A.length; i++) { if (A[i] < cut) continue; for (let j = 0; j < B.length && i + j < n; j++) { const p = A[i] * B[j]; P2[i + j] += p; M2[i + j] += Am[i] * B[j] + Bm[j] * A[i]; } } return [Array.from(P2), Array.from(M2)]; };
-  for (const e in f) {
-    let n = f[e]; if (n < 0) throw new Error('Negative atom count for ' + e); if (!n) continue;
-    const iso = ELEM[e], base = Math.round(iso[0][0]);
-    const len = Math.round(iso[iso.length - 1][0]) - base + 1;
-    let eP = new Array(len).fill(0), eM = new Array(len).fill(0);
-    for (const [m, p] of iso) { const k = Math.round(m) - base; eP[k] += p; eM[k] += p * m; }
-    // power by squaring
-    let rP = [1], rM = [0], bP = eP, bM = eM;
-    while (n > 0) { if (n & 1) [rP, rM] = conv(rP, rM, bP, bM); n >>= 1; if (n) [bP, bM] = conv(bP, bM, bP, bM); }
-    [P, M] = conv(P, M, rP, rM);
-  }
-  const out = []; let tot = 0; for (const p of P) tot += p;
-  for (let k = 0; k < P.length; k++) if (P[k] > 1e-7) out.push({ k, p: P[k] / tot, m: M[k] / P[k] });
-  return out;
-}
-
-// Averagine formula for a given average mass (Senko et al. 1995)
-function averagine(avgMass) {
-  const unit = { C: 4.9384, H: 7.7583, N: 1.3577, O: 1.4773, S: 0.0417 }, uAvg = fAvg(unit), n = avgMass / uAvg;
-  const f = {}; for (const e in unit) f[e] = Math.round(unit[e] * n);
-  f.H += Math.round((avgMass - fAvg(f)) / AVG.H); if (f.H < 0) f.H = 0;
-  return f;
-}
-
-// Residue formulas (residue = amino acid − H2O)
-const RES_F = {
-  G: 'C2H3NO', A: 'C3H5NO', S: 'C3H5NO2', P: 'C5H7NO', V: 'C5H9NO', T: 'C4H7NO2', C: 'C3H5NOS', L: 'C6H11NO', I: 'C6H11NO',
-  N: 'C4H6N2O2', D: 'C4H5NO3', Q: 'C5H8N2O2', K: 'C6H12N2O', E: 'C5H7NO3', M: 'C5H9NOS', H: 'C6H7N3O', F: 'C9H9NO',
-  R: 'C6H12N4O', Y: 'C9H9NO2', W: 'C11H10N2O'
-};
-const RESF = {}; for (const k in RES_F) RESF[k] = parseFormula(RES_F[k]);
-const F_H2O = parseFormula('H2O');
-
-// Modification formulas (delta). Metals bound: element − n·H.
-const MOD_F = {
-  'Na adduct (+Na −H)': 'NaH-1', 'K adduct (+K −H)': 'KH-1', 'NH4 adduct': 'NH3', 'Phosphate adduct (H3PO4)': 'H3PO4', 'Sulfate adduct (H2SO4)': 'H2SO4',
-  'TFA adduct': 'C2HF3O2', 'Acetonitrile adduct': 'C2H3N', 'Oxidation (+O)': 'O', 'Deamidation (N/Q→D/E)': 'H-1N-1O', 'Disulfide bond (−2H)': 'H-2',
-  'Water loss': 'H-2O-1', 'Ammonia loss / succinimide': 'H-3N-1', 'Pyro-Glu from N-term Gln': 'H-3N-1', 'Pyro-Glu from N-term Glu': 'H-2O-1',
-  'Carbamylation (urea)': 'CHNO', 'Formylation': 'CO', 'Carbamidomethyl (IAA)': 'C2H3NO', 'N-ethylmaleimide': 'C6H7NO2', 'β-mercaptoethanol adduct': 'C2H4OS',
-  'DTT adduct': 'C4H8O2S2', 'Nitration': 'H-1NO2', 'N-terminal Met removal': 'C-5H-9N-1O-1S-1', 'Met removal + N-acetylation': 'C-3H-7N-1S-1',
-  'Gluconoylation (His-tag, E. coli)': 'C6H10O6', 'Phosphogluconoylation (His-tag, E. coli)': 'C6H11O9P', 'N-formyl-Met retained': 'CO',
-  'Acetylation': 'C2H2O', 'Methylation': 'CH2', 'Dimethylation': 'C2H4', 'Trimethylation': 'C3H6', 'Phosphorylation': 'HPO3', 'Sulfation': 'SO3',
-  'Hexose (glycation / Hex)': 'C6H10O5', 'HexNAc': 'C8H13NO5', 'NeuAc (sialic acid)': 'C11H17NO8', 'Cysteinylation': 'C3H5NO2S', 'Glutathionylation': 'C10H15N3O6S',
-  'Myristoylation': 'C14H26O', 'Palmitoylation': 'C16H30O', 'Farnesylation': 'C15H24', 'Geranylgeranylation': 'C20H32', 'Lipoylation': 'C8H12OS2',
-  'Biotinylation': 'C10H14N2O2S', 'GlyGly (ubiquitin remnant)': 'C4H6N2O2', 'ADP-ribosylation': 'C15H21N5O13P2', 'Citrullination': 'H-1N-1O', 'C-terminal amidation': 'HNO-1',
-  'Ni²⁺ (−2H)': 'NiH-2', 'Zn²⁺ (−2H)': 'ZnH-2', 'Cu²⁺ (−2H)': 'CuH-2', 'Ca²⁺ (−2H)': 'CaH-2', 'Mg²⁺ (−2H)': 'MgH-2', 'Fe³⁺ (−3H)': 'FeH-3', 'Co²⁺ (−2H)': 'CoH-2', 'Mn²⁺ (−2H)': 'MnH-2'
-};
-function attachModFormulas(mods) { for (const m of mods) { const s = MOD_F[m.n]; if (s) { m.f = parseFormula(s); m.dm = fMono(m.f); m.d = +fAvg(m.f).toFixed(4); } } return mods; }
-// ncAA residue formula from SMILES of the free amino acid (null if unknown)
-function ncaaResidueFormula(name) { const smi = (typeof SMILES_DB !== 'undefined') && SMILES_DB[name]; if (!smi) return null; try { return fAdd(smilesFormula(smi), F_H2O, -1); } catch { return null; } }
-
-if (typeof module !== 'undefined') module.exports = { ncaaResidueFormula, ELEM, MONO, AVG, parseFormula, fAdd, fMono, fAvg, fStr, smilesFormula, isotopePattern, averagine, RESF, F_H2O, MOD_F, attachModFormulas };
 
 // ===== Thermo .raw reader (JavaScript port of the parts of OpenTFRaw needed for profile MS1) =====
 // Supports format versions 64 and 66 (Q Exactive, Exploris, Fusion/Lumos/Eclipse/Ascend era).
@@ -1205,7 +1061,152 @@ async function averageScans(raw, scans, onProg) {
 }
 function lbF(a, v) { let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] < v) lo = m + 1; else hi = m; } return lo; }
 
-if (typeof module !== 'undefined') module.exports = { openRaw, averageScans };
+
+// ===== Chemistry: elements, formulas, SMILES → formula, isotope patterns =====
+// Isotope masses and abundances: IUPAC/NIST representative values.
+const ELEM = {
+  H: [[1.00782503207, 0.999885], [2.0141017778, 0.000115]],
+  C: [[12, 0.9893], [13.0033548378, 0.0107]],
+  N: [[14.0030740048, 0.99636], [15.0001088982, 0.00364]],
+  O: [[15.99491461956, 0.99757], [16.99913170, 0.00038], [17.9991610, 0.00205]],
+  S: [[31.97207100, 0.9499], [32.97145876, 0.0075], [33.96786690, 0.0425], [35.96708076, 0.0001]],
+  P: [[30.97376163, 1]], F: [[18.99840322, 1]], I: [[126.904473, 1]],
+  Cl: [[34.96885268, 0.7576], [36.96590259, 0.2424]],
+  Br: [[78.9183371, 0.5069], [80.9162906, 0.4931]],
+  Se: [[73.9224764, 0.0089], [75.9192136, 0.0937], [76.9199140, 0.0763], [77.9173091, 0.2377], [79.9165213, 0.4961], [81.9166994, 0.0873]],
+  B: [[10.0129370, 0.199], [11.0093054, 0.801]],
+  Si: [[27.9769265325, 0.92223], [28.976494700, 0.04685], [29.97377017, 0.03092]],
+  Na: [[22.9897692809, 1]],
+  K: [[38.96370668, 0.932581], [39.96399848, 0.000117], [40.96182576, 0.067302]],
+  Ni: [[57.9353429, 0.680769], [59.9307864, 0.262231], [60.9310560, 0.011399], [61.9283451, 0.036345], [63.9279660, 0.009256]],
+  Zn: [[63.9291422, 0.4917], [65.9260334, 0.2773], [66.9271273, 0.0404], [67.9248442, 0.1845], [69.9253193, 0.0061]], // IUPAC 2013
+  Cu: [[62.9295975, 0.6915], [64.9277895, 0.3085]],
+  Ca: [[39.96259098, 0.96941], [41.95861801, 0.00647], [42.9587666, 0.00135], [43.9554818, 0.02086], [45.9536926, 0.00004], [47.952534, 0.00187]],
+  Mg: [[23.985041700, 0.7899], [24.98583692, 0.1000], [25.982592929, 0.1101]],
+  Fe: [[53.9396105, 0.05845], [55.9349375, 0.91754], [56.9353940, 0.02119], [57.9332756, 0.00282]],
+  Co: [[58.9331950, 1]], Mn: [[54.9380451, 1]]
+};
+const MONO = {}, AVG = {};
+for (const [e, iso] of Object.entries(ELEM)) { MONO[e] = iso.reduce((a, b) => b[1] > 0 && (a === null || b[0] < a) ? b[0] : a, null); let s = 0, w = 0; for (const [m, p] of iso) { s += m * p; w += p; } AVG[e] = s / w; }
+// lightest isotope is the monoisotopic one for every element listed except where it's rare (convention: most abundant lightest); keep lightest
+const ELECTRON = 0.00054857990946;
+
+function parseFormula(str) { // "C6H12O6", "C2H-1Na", "H-2"
+  const f = {}; const re = /([A-Z][a-z]?)(-?\d*)/g; let m, any = false;
+  while ((m = re.exec(str))) { if (!m[0]) break; if (!(m[1] in ELEM)) throw new Error('Unknown element ' + m[1]); f[m[1]] = (f[m[1]] || 0) + (m[2] === '' ? 1 : m[2] === '-' ? -1 : +m[2]); any = true; }
+  if (!any) throw new Error('Empty formula'); return f;
+}
+function fAdd(a, b, k = 1) { const o = { ...a }; for (const e in b) { o[e] = (o[e] || 0) + k * b[e]; if (!o[e]) delete o[e]; } return o; }
+function fMono(f) { let m = 0; for (const e in f) m += MONO[e] * f[e]; return m; }
+function fAvg(f) { let m = 0; for (const e in f) m += AVG[e] * f[e]; return m; }
+function fStr(f) { const order = ['C', 'H', 'N', 'O', 'S', 'P', 'Se']; const ks = Object.keys(f).sort((a, b) => { const ia = order.indexOf(a), ib = order.indexOf(b); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b); }); return ks.map(e => e + (f[e] === 1 ? '' : f[e])).join(''); }
+
+// SMILES → molecular formula (organic subset + bracket atoms; implicit H from default valences;
+// aromatic atoms: used valence = Σ non-aromatic bond orders + n(aromatic bonds) + 1)
+function smilesFormula(smi) {
+  const VAL = { B: [3], C: [4], N: [3, 5], O: [2], P: [3, 5], S: [2, 4, 6], F: [1], Cl: [1], Br: [1], I: [1] };
+  const atoms = [], stack = [], ring = {}; let prev = -1, bond = 1, explicit = false, i = 0;
+  const link = (a, b, ord) => { for (const x of [a, b]) { if (ord === 1.5) atoms[x].na++; else atoms[x].s += ord; } };
+  const add = (el, arom, h, br) => {
+    atoms.push({ el, arom, h, br, na: 0, s: 0 }); const id = atoms.length - 1;
+    if (prev >= 0) link(prev, id, explicit ? (bond === 1.5 ? 1.5 : bond) : (arom && atoms[prev].arom ? 1.5 : 1));
+    prev = id; bond = 1; explicit = false;
+  };
+  while (i < smi.length) {
+    const c = smi[i];
+    if (c === '(') { stack.push(prev); i++; continue; }
+    if (c === ')') { prev = stack.pop(); i++; continue; }
+    if (c === '-' || c === '=' || c === '#' || c === ':') { bond = { '-': 1, '=': 2, '#': 3, ':': 1.5 }[c]; explicit = true; i++; continue; }
+    if (c === '/' || c === '\\') { i++; continue; }
+    if (c === '.') { prev = -1; i++; continue; }
+    if (c === '[') {
+      const j = smi.indexOf(']', i), t = smi.slice(i + 1, j); i = j + 1;
+      const m = t.match(/^(\d*)([A-Z][a-z]?|[a-z]{1,2})(@*)(H\d*)?/);
+      if (!m) throw new Error('Bad bracket atom [' + t + ']');
+      let el = m[2], arom = false; if (el[0] === el[0].toLowerCase()) { arom = true; el = el[0].toUpperCase() + el.slice(1); }
+      add(el, arom, m[4] ? (m[4] === 'H' ? 1 : +m[4].slice(1)) : 0, true); continue;
+    }
+    if (/\d/.test(c) || c === '%') {
+      let num; if (c === '%') { num = smi.slice(i + 1, i + 3); i += 3; } else { num = c; i++; }
+      if (ring[num]) { const r = ring[num]; const ord = explicit ? bond : (r.explicit ? r.bond : (atoms[r.a].arom && atoms[prev].arom ? 1.5 : 1)); link(r.a, prev, ord); delete ring[num]; }
+      else ring[num] = { a: prev, bond, explicit };
+      bond = 1; explicit = false; continue;
+    }
+    const two = smi.slice(i, i + 2);
+    if (two === 'Cl' || two === 'Br') { add(two, false, null, false); i += 2; continue; }
+    if ('BCNOPSFI'.includes(c)) { add(c, false, null, false); i++; continue; }
+    if ('bcnops'.includes(c)) { add(c.toUpperCase(), true, null, false); i++; continue; }
+    throw new Error('Unsupported SMILES character "' + c + '"');
+  }
+  const f = {};
+  for (const a of atoms) {
+    f[a.el] = (f[a.el] || 0) + 1;
+    let h = a.h;
+    if (!a.br) {
+      const vals = VAL[a.el] || [0];
+      if (a.arom) { const used = a.s + a.na + 1; h = used <= vals[0] ? vals[0] - used : 0; }
+      else { const used = a.s, v = vals.find(x => x >= used); h = v === undefined ? 0 : v - used; }
+    }
+    if (h) f.H = (f.H || 0) + h;
+  }
+  return f;
+}
+
+// Aggregated isotope distribution (peaks at nominal shifts k with intensity-weighted exact masses)
+function isotopePattern(f, maxPeaks = 200, cut = 1e-9) {
+  let P = [1], M = [0]; // P[k]: probability, M[k]: probability-weighted mass
+  const conv = (A, Am, B, Bm) => { const n = Math.min(A.length + B.length - 1, maxPeaks), P2 = new Float64Array(n), M2 = new Float64Array(n); for (let i = 0; i < A.length; i++) { if (A[i] < cut) continue; for (let j = 0; j < B.length && i + j < n; j++) { const p = A[i] * B[j]; P2[i + j] += p; M2[i + j] += Am[i] * B[j] + Bm[j] * A[i]; } } return [Array.from(P2), Array.from(M2)]; };
+  for (const e in f) {
+    let n = f[e]; if (n < 0) throw new Error('Negative atom count for ' + e); if (!n) continue;
+    const iso = ELEM[e], base = Math.round(iso[0][0]);
+    const len = Math.round(iso[iso.length - 1][0]) - base + 1;
+    let eP = new Array(len).fill(0), eM = new Array(len).fill(0);
+    for (const [m, p] of iso) { const k = Math.round(m) - base; eP[k] += p; eM[k] += p * m; }
+    // power by squaring
+    let rP = [1], rM = [0], bP = eP, bM = eM;
+    while (n > 0) { if (n & 1) [rP, rM] = conv(rP, rM, bP, bM); n >>= 1; if (n) [bP, bM] = conv(bP, bM, bP, bM); }
+    [P, M] = conv(P, M, rP, rM);
+  }
+  const out = []; let tot = 0; for (const p of P) tot += p;
+  for (let k = 0; k < P.length; k++) if (P[k] > 1e-7) out.push({ k, p: P[k] / tot, m: M[k] / P[k] });
+  return out;
+}
+
+// Averagine formula for a given average mass (Senko et al. 1995)
+function averagine(avgMass) {
+  const unit = { C: 4.9384, H: 7.7583, N: 1.3577, O: 1.4773, S: 0.0417 }, uAvg = fAvg(unit), n = avgMass / uAvg;
+  const f = {}; for (const e in unit) f[e] = Math.round(unit[e] * n);
+  f.H += Math.round((avgMass - fAvg(f)) / AVG.H); if (f.H < 0) f.H = 0;
+  return f;
+}
+
+// Residue formulas (residue = amino acid − H2O)
+const RES_F = {
+  G: 'C2H3NO', A: 'C3H5NO', S: 'C3H5NO2', P: 'C5H7NO', V: 'C5H9NO', T: 'C4H7NO2', C: 'C3H5NOS', L: 'C6H11NO', I: 'C6H11NO',
+  N: 'C4H6N2O2', D: 'C4H5NO3', Q: 'C5H8N2O2', K: 'C6H12N2O', E: 'C5H7NO3', M: 'C5H9NOS', H: 'C6H7N3O', F: 'C9H9NO',
+  R: 'C6H12N4O', Y: 'C9H9NO2', W: 'C11H10N2O'
+};
+const RESF = {}; for (const k in RES_F) RESF[k] = parseFormula(RES_F[k]);
+const F_H2O = parseFormula('H2O');
+
+// Modification formulas (delta). Metals bound: element − n·H.
+const MOD_F = {
+  'Na adduct (+Na −H)': 'NaH-1', 'K adduct (+K −H)': 'KH-1', 'NH4 adduct': 'NH3', 'Phosphate adduct (H3PO4)': 'H3PO4', 'Sulfate adduct (H2SO4)': 'H2SO4',
+  'TFA adduct': 'C2HF3O2', 'Acetonitrile adduct': 'C2H3N', 'Oxidation (+O)': 'O', 'Deamidation (N/Q→D/E)': 'H-1N-1O', 'Disulfide bond (−2H)': 'H-2',
+  'Water loss': 'H-2O-1', 'Ammonia loss / succinimide': 'H-3N-1', 'Pyro-Glu from N-term Gln': 'H-3N-1', 'Pyro-Glu from N-term Glu': 'H-2O-1',
+  'Carbamylation (urea)': 'CHNO', 'Formylation': 'CO', 'Carbamidomethyl (IAA)': 'C2H3NO', 'N-ethylmaleimide': 'C6H7NO2', 'β-mercaptoethanol adduct': 'C2H4OS',
+  'DTT adduct': 'C4H8O2S2', 'Nitration': 'H-1NO2', 'N-terminal Met removal': 'C-5H-9N-1O-1S-1', 'Met removal + N-acetylation': 'C-3H-7N-1S-1',
+  'Gluconoylation (His-tag, E. coli)': 'C6H10O6', 'Phosphogluconoylation (His-tag, E. coli)': 'C6H11O9P', 'N-formyl-Met retained': 'CO',
+  'Acetylation': 'C2H2O', 'Methylation': 'CH2', 'Dimethylation': 'C2H4', 'Trimethylation': 'C3H6', 'Phosphorylation': 'HPO3', 'Sulfation': 'SO3',
+  'Hexose (glycation / Hex)': 'C6H10O5', 'HexNAc': 'C8H13NO5', 'NeuAc (sialic acid)': 'C11H17NO8', 'Cysteinylation': 'C3H5NO2S', 'Glutathionylation': 'C10H15N3O6S',
+  'Myristoylation': 'C14H26O', 'Palmitoylation': 'C16H30O', 'Farnesylation': 'C15H24', 'Geranylgeranylation': 'C20H32', 'Lipoylation': 'C8H12OS2',
+  'Biotinylation': 'C10H14N2O2S', 'GlyGly (ubiquitin remnant)': 'C4H6N2O2', 'ADP-ribosylation': 'C15H21N5O13P2', 'Citrullination': 'H-1N-1O', 'C-terminal amidation': 'HNO-1',
+  'Ni²⁺ (−2H)': 'NiH-2', 'Zn²⁺ (−2H)': 'ZnH-2', 'Cu²⁺ (−2H)': 'CuH-2', 'Ca²⁺ (−2H)': 'CaH-2', 'Mg²⁺ (−2H)': 'MgH-2', 'Fe³⁺ (−3H)': 'FeH-3', 'Co²⁺ (−2H)': 'CoH-2', 'Mn²⁺ (−2H)': 'MnH-2'
+};
+function attachModFormulas(mods) { for (const m of mods) { const s = MOD_F[m.n]; if (s) { m.f = parseFormula(s); m.dm = fMono(m.f); m.d = +fAvg(m.f).toFixed(4); } } return mods; }
+// ncAA residue formula from SMILES of the free amino acid (null if unknown)
+function ncaaResidueFormula(name) { const smi = (typeof SMILES_DB !== 'undefined') && SMILES_DB[name]; if (!smi) return null; try { return fAdd(smilesFormula(smi), F_H2O, -1); } catch { return null; } }
+
 
 // ===== Sequence → expected species → peak annotation =====
 // Average masses, consistent with ProMass2's residue table (RES; H2O 18.015).
@@ -1253,12 +1254,29 @@ function checkSeq(seq) { for (let i = 0; i < seq.length; i++) { const a = seq[i]
 
 // opt: { ncaa: [{name, mw}] one per X site (free amino-acid MW), mis: ['Q',...], trunc: bool,
 //        met: 'auto'|'keep'|'remove'|'removeAc', ss: 'reduced'|'oxidised'|'either', protease: key }
+// Known side-chain reactions of ncAAs, detected from the ncAA's SMILES. Each gives a species
+// in which the ncAA was incorporated and then changed (in the cell, during purification or in the source).
+function ncaaDegradations(name) {
+  const smi = (typeof SMILES_DB !== 'undefined') && SMILES_DB[name]; if (!smi) return [];
+  const out = [];
+  if (/B\(O\)O|OB\(O\)/.test(smi)) out.push(
+    { lab: 'protodeboronated (Ar–B(OH)₂ → Ar–H)', sh: 'protodeboron.', df: { B: -1, O: -2, H: -1 } },
+    { lab: 'oxidatively deboronated (Ar–B(OH)₂ → Ar–OH)', sh: 'ox. deboron.', df: { B: -1, O: -1, H: -1 } },
+    { lab: 'boronic acid dehydrated (−H₂O)', sh: 'B −H₂O', df: { H: -2, O: -1 } });
+  if (/N=\[N\+\]=\[N-\]|\[N-\]=\[N\+\]=N/.test(smi)) out.push({ lab: 'azide reduced to amine', sh: 'N₃→NH₂', df: { N: -2, H: 2 } });
+  if (/\[N\+\]\(=O\)\[O-\]/.test(smi)) out.push({ lab: 'nitro reduced to amine', sh: 'NO₂→NH₂', df: { O: -2, H: 2 } });
+  if (/I(?![a-z])/.test(smi.replace(/\[[^\]]*\]/g, ''))) out.push({ lab: 'deiodinated', sh: '−I', df: { I: -1, H: 1 } });
+  if (/Br/.test(smi)) out.push({ lab: 'debrominated', sh: '−Br', df: { Br: -1, H: 1 } });
+  for (const d of out) d.d = fAvg(d.df);
+  return out;
+}
 function buildSpecies(seq, opt) {
   const sites = []; for (let i = 0; i < seq.length; i++) if (seq[i] === 'X') sites.push(i);
   if (sites.length && (!opt.ncaa || opt.ncaa.length < sites.length || opt.ncaa.some(n => !n || !(n.mw > 0)))) throw new Error('Choose an ncAA for every X in the sequence.');
   const many = sites.length > 3;
   const stateList = sites.map((_, k) => {
     const st = [{ k: 'ncaa' }];
+    if (!many && opt.deg !== false && opt.ncaa && opt.ncaa[k]) for (const g of ncaaDegradations(opt.ncaa[k].name)) st.push({ k: 'deg', g });
     if (!many) for (const a of opt.mis || []) st.push({ k: 'mis', a });
     if (opt.trunc) st.push({ k: 'trunc' });
     return st;
@@ -1266,7 +1284,7 @@ function buildSpecies(seq, opt) {
   const out = [];
   const pr = PROTEASES[opt.protease] || null;
   const chrom = chromophoreSetup(seq, opt.chrom);
-  const stateOf = assign => { const t = assign.find(a => a.k === 'trunc'); if (t) return 'truncated'; const m = assign.filter(a => a.k === 'mis'); return m.length ? 'mis:' + m.map(a => a.a).join('+') : 'incorporated'; };
+  const stateOf = assign => { const t = assign.find(a => a.k === 'trunc'); if (t) return 'truncated'; const m = assign.filter(a => a.k === 'mis'); if (m.length) return 'mis:' + m.map(a => a.a).join('+'); return assign.some(a => a.k === 'deg') ? 'degraded' : 'incorporated'; };
   function emit(assign) {
     // build chain as array of {m, c} (mass, letter)
     let chain = [], label = [], short = [], dev = 0, truncAt = -1;
@@ -1276,6 +1294,8 @@ function buildSpecies(seq, opt) {
         const a = assign[si];
         if (a.k === 'trunc') { truncAt = si; label.push(`truncated at X${si + 1} (residues 1–${i})`); short.push(`trunc@X${si + 1}`); dev += 1; break; }
         if (a.k === 'mis') { chain.push({ m: RES[a.a], c: a.a, f: RESF[a.a], i }); label.push(`${a.a} at X${si + 1}`); short.push(`${a.a}@X${si + 1}`); dev += 1; continue; }
+        if (a.k === 'deg') { const ab = (/\(([^)]*)\)\s*$/.exec(opt.ncaa[si].name || '') || [])[1] || 'ncAA';
+          chain.push({ m: opt.ncaa[si].mw - H2O_AVG + a.g.d, c: 'X', f: opt.ncaa[si].f ? fAdd(opt.ncaa[si].f, a.g.df) : null, i }); label.push(`${ab} at X${si + 1} ${a.g.lab}`); short.push(`${ab}@X${si + 1} ${a.g.sh}`); dev += 1; continue; }
         chain.push({ m: opt.ncaa[si].mw - H2O_AVG, c: 'X', f: opt.ncaa[si].f || null, i }); continue;
       }
       chain.push({ m: RES[seq[i]], c: seq[i], f: RESF[seq[i]], i });
@@ -1366,13 +1386,34 @@ function modCandidates(mods, o) {
     c.n = c.ids.length; c.text = lab(c.ids); c.short = sh(c.ids);
     let f = {}, dm = 0; for (const i of c.ids) { if (!mods[i].f) { f = null; break; } f = fAdd(f, mods[i].f); dm += mods[i].dm; }
     c.f = f; c.dm = f ? dm : null;
+    c.pen = c.ids.reduce((a, i) => a + (mods[i].cm ? 1 : 2), 0); c.rare = c.ids.some(i => !mods[i].cm);
+    // residue requirements: residues of class r (count), the N-terminal residue nt, or a sequence motif (tag)
+    const need = new Map(); c.nt = []; c.tag = null;
+    for (const i of c.ids) { const md = mods[i]; if (md.r) need.set(md.r, (need.get(md.r) || 0) + 1); if (md.nt) c.nt.push(md.nt); if (md.tag) c.tag = md.tag; }
+    c.need = need.size ? [...need] : null;
   }
   cand.sort((a, b) => a.d - b.d);
   return cand;
 }
 
-// For each peak: species alone, or species + modification(s), within tol. Ranked by
-// number of modifications, then species prior (deviations from the expected product), then |error|.
+// For each peak: species alone, or species + modification(s), within tol.
+// Ranking is a penalised score: each departure from the expected product costs 1, a common
+// modification (Na, K, oxidation, gluconoylation…) 1, any other modification 2, and the mass
+// error (err / (tol/2))² / 2. Confidence tiers:
+//   confident  – ≤ 2 departures in total, at most one (common) modification, |err| ≤ tol/2, and no
+//                other hit of a different species within 1 score unit;
+//   tentative  – ≤ 2 departures in total (a rare modification counts 2) and |err| ≤ tol, or a
+//                confident-grade hit with a different species close behind (ambiguous);
+//   unassigned – anything else (the hits are shown only as candidates).
+// can the modification(s) of candidate c sit on species sp? (residue classes, N-terminus, tag motif)
+function siteOK(c, sp) {
+  if (!sp.seq) return true;
+  if (c.tag && !sp.seq.includes(c.tag)) return false;
+  if (c.nt.length) { const nt = sp.met && sp.met !== 'kept' ? sp.seq[1] : sp.seq[0]; if (c.nt.some(set => !set.includes(nt))) return false; }
+  if (c.need) for (const [set, k] of c.need) { let n = 0; for (const ch of sp.seq) if (set.includes(ch)) n++; if (n < k) return false; }
+  return true;
+}
+function scoreHit(h, tol) { const e = h.err / (tol / 2); h.dev = h.sp.prior + (h.pen || 0); h.cost = h.dev + 0.5 * e * e; return h; }
 function annotateWithSpecies(peaks, species, mods, o) {
   const mono = !!o.mono, topN = o.topN || 3;
   let cand = modCandidates(mods, o);
@@ -1383,20 +1424,26 @@ function annotateWithSpecies(peaks, species, mods, o) {
     const hits = [], M = mono ? q.mono : q.avg, tol = mono ? o.ppm * 1e-6 * M : o.tol;
     for (const sp of species) {
       const need = M - (mono ? sp.mono : sp.mass);
-      if (Math.abs(need) <= tol) hits.push({ n: 0, prior: sp.prior, err: need, ppm: need / M * 1e6, sp, f: sp.formula, text: sp.label, short: sp.short || (sp.main ? 'expected' : sp.label) });
+      if (Math.abs(need) <= tol) hits.push(scoreHit({ n: 0, pen: 0, rare: false, prior: sp.prior, err: need, ppm: need / M * 1e6, sp, f: sp.formula, text: sp.label, short: sp.short || (sp.main ? 'expected' : sp.label) }, tol));
       for (let i = lbD(need - tol); i < ds.length && ds[i] <= need + tol; i++) {
-        const c = cand[i];
-        hits.push({ n: c.n, prior: sp.prior, err: need - c[key], ppm: (need - c[key]) / M * 1e6, sp, f: sp.formula && c.f ? fAdd(sp.formula, c.f) : null, text: sp.label + ' + ' + c.text, short: ((sp.short ? sp.short + ' ' : '') + c.short).trim() });
+        const c = cand[i]; if (!siteOK(c, sp)) continue;
+        hits.push(scoreHit({ n: c.n, pen: c.pen, rare: c.rare, prior: sp.prior, err: need - c[key], ppm: (need - c[key]) / M * 1e6, sp, f: sp.formula && c.f ? fAdd(sp.formula, c.f) : null, text: sp.label + ' + ' + c.text, short: ((sp.short ? sp.short + ' ' : '') + c.short).trim() }, tol));
       }
     }
-    hits.sort((a, b) => a.n - b.n || a.prior - b.prior || Math.abs(a.err) - Math.abs(b.err));
-    const seen = new Set(), top = [];
-    for (const h of hits) { if (seen.has(h.text)) continue; seen.add(h.text); top.push(h); if (top.length >= topN) break; }
-    return { matches: top };
+    hits.sort((a, b) => a.cost - b.cost || Math.abs(a.err) - Math.abs(b.err));
+    const seen = new Set(), uniq = [];
+    for (const h of hits) { if (seen.has(h.text)) continue; seen.add(h.text); uniq.push(h); }
+    for (const h of uniq) h.tier = h.dev <= 2 && h.n <= 1 && !h.rare && Math.abs(h.err) <= tol / 2 ? 'confident' : h.dev <= 2 ? 'tentative' : 'unassigned';
+    const best = uniq[0];
+    let alts = [];
+    if (best) {
+      alts = uniq.filter(h => h !== best && h.cost <= best.cost + 1).slice(0, 10);
+      if (best.tier === 'confident' && alts.some(h => h.sp !== best.sp)) { best.tier = 'tentative'; best.ambiguous = true; }
+    }
+    return { matches: uniq.slice(0, topN), alts, tier: best ? best.tier : 'unassigned' };
   });
 }
 
-if (typeof module !== 'undefined') module.exports = { findChromophore, chromophoreSetup, CHROM_STATES, buildSpecies, modCandidates, annotateWithSpecies, cleanSeq, checkSeq, PROTEASES };
 
 // ===== Analysis helpers: per-charge masses, monoisotopic fit, composition, ZIP =====
 function median(a) { if (!a.length) return NaN; const s = a.slice().sort((x, y) => x - y), n = s.length; return n % 2 ? s[n >> 1] : (s[n / 2 - 1] + s[n / 2]) / 2; }
@@ -1477,25 +1524,40 @@ function fitMono(q, raw, R, formula, analyzer, charges) {
 }
 
 // Composition from peak areas, grouped by the top assignment's species attributes.
-function composition(peaks) {
-  const tot = peaks.reduce((a, q) => a + q.area, 0); if (!(tot > 0)) return [];
-  const groups = {};
+// Composition from peak areas. Only peaks whose best assignment is confident are counted (tentative
+// ones too if opts.tentative); the rest go to "unassigned / ambiguous". Peaks flagged as harmonics are
+// artefacts and are left out of the total. Within a group, a peak whose near-equal alternatives disagree
+// on that group's attribute is counted as ambiguous for that group only.
+const COMP_GROUPS = ['ncAA site', 'Tag cleavage', 'N-terminal Met', 'Chromophore', 'Disulfides', 'Modification'];
+function compAttrs(h) {
+  const sp = h.sp, a = {};
+  if (sp.ncaaState) a['ncAA site'] = sp.ncaaState === 'incorporated' ? 'ncAA incorporated' : sp.ncaaState === 'degraded' ? 'ncAA incorporated, side chain changed' : sp.ncaaState === 'truncated' ? 'truncated at ncAA site' : sp.ncaaState.replace('mis:', '') + ' misincorporated';
+  if (sp.cleave) a['Tag cleavage'] = sp.cleave;
+  if (sp.met) a['N-terminal Met'] = sp.met === 'kept' ? 'Met retained' : sp.met === 'removed' ? 'Met removed' : 'Met removed + acetylated';
+  if (sp.chrom || sp.frag) a['Chromophore'] = sp.frag ? 'acylimine hydrolysed (fragments)' : { green: 'mature (green)', red: 'mature (red)', custom: 'mature', dehydrated: 'cyclised, not oxidised', immature: 'immature' }[sp.chrom] || sp.chrom;
+  a['Disulfides'] = sp.ss + ' S–S';
+  a['Modification'] = h.n === 0 ? 'unmodified' : 'modified / adduct';
+  return a;
+}
+function composition(peaks, opts = {}) {
+  const real = peaks.filter(q => !/harmonic/.test(q.flag || ''));
+  const tot = real.reduce((a, q) => a + q.area, 0); if (!(tot > 0)) return [];
+  const groups = {}, U = 'unassigned / ambiguous';
   const add = (g, k, v) => { (groups[g] = groups[g] || {})[k] = (groups[g][k] || 0) + v; };
   let anySeq = false;
-  for (const q of peaks) {
-    const v = q.area / tot * 100, top = q.mod && q.mod.seq && ((q.mod.monoMatches && q.mod.monoMatches[0]) || q.mod.matches[0]);
-    if (q.mod && q.mod.seq) anySeq = true;
-    if (!top) { for (const g of ['ncAA site', 'Tag cleavage', 'N-terminal Met', 'Chromophore', 'Disulfides', 'Modification']) add(g, 'unassigned', v); continue; }
-    const sp = top.sp;
-    if (sp.ncaaState) add('ncAA site', sp.ncaaState === 'incorporated' ? 'ncAA incorporated' : sp.ncaaState === 'truncated' ? 'truncated at ncAA site' : sp.ncaaState.replace('mis:', '') + ' misincorporated', v);
-    if (sp.cleave) add('Tag cleavage', sp.cleave, v);
-    if (sp.met) add('N-terminal Met', sp.met === 'kept' ? 'Met retained' : sp.met === 'removed' ? 'Met removed' : 'Met removed + acetylated', v);
-    if (sp.chrom || sp.frag) add('Chromophore', sp.frag ? 'acylimine hydrolysed (fragments)' : { green: 'mature (green)', red: 'mature (red)', custom: 'mature', dehydrated: 'cyclised, not oxidised', immature: 'immature' }[sp.chrom] || sp.chrom, v);
-    add('Disulfides', sp.ss + ' S–S', v);
-    add('Modification', top.n === 0 ? 'unmodified' : 'modified / adduct', v);
+  for (const q of real) {
+    const v = q.area / tot * 100, m = q.mod;
+    if (m && m.seq) anySeq = true;
+    const useMono = m && m.monoMatches && m.monoMatches.length;
+    const top = m && m.seq && (useMono ? m.monoMatches[0] : m.matches[0]);
+    const tier = top ? top.tier : 'unassigned';
+    if (!top || !(tier === 'confident' || (opts.tentative && tier === 'tentative'))) { for (const g of COMP_GROUPS) add(g, U, v); continue; }
+    const a = compAttrs(top), alts = (useMono ? m.monoAlts : m.alts) || [];
+    const altA = alts.map(compAttrs);
+    for (const g of COMP_GROUPS) { if (!(g in a)) continue; add(g, altA.some(x => g in x && x[g] !== a[g]) ? U : a[g], v); }
   }
   if (!anySeq) return [];
-  return Object.entries(groups).map(([g, o]) => ({ title: g, rows: Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ label: k, pct: v })) })).filter(g => g.rows.length > 1 || g.rows[0].label !== 'unassigned');
+  return Object.entries(groups).map(([g, o]) => ({ title: g, rows: Object.entries(o).sort((a, b) => (a[0] === U) - (b[0] === U) || b[1] - a[1]).map(([k, v]) => ({ label: k, pct: v })) })).filter(g => g.rows.length > 1 || g.rows[0].label !== U);
 }
 
 // Minimal ZIP (stored, no compression)
@@ -1523,7 +1585,6 @@ function makeZip(files) {
 function b64enc(ta) { const u8 = new Uint8Array(ta.buffer, ta.byteOffset, ta.byteLength); let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
 function b64dec(str, Type) { const bin = atob(str), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); return new Type(u8.buffer); }
 
-if (typeof module !== 'undefined') module.exports = { median, meanSD, chargeMasses, rawResolution, fwhmAt, fitMono, composition, makeZip };
 
 </script>
 <script>
@@ -1848,7 +1909,7 @@ function loadText(text, name) {
 }
 function loadData(sp, name) {
   const t0 = performance.now();
-  st.raw = sp; st.name = name; st.res = null; st.peaks = []; st.sel = -1;
+  st.raw = sp; st.name = name; st.res = null; st.peaks = []; st.sel = -1; st.rtWarn = '';
   st.native = medianSpacing(sp.mz);
   $('mzMin').value = +sp.mz[0].toFixed(3); $('mzMax').value = +sp.mz[sp.mz.length - 1].toFixed(3);
   $('dataInfo').textContent = `${name}: ${sp.mz.length.toLocaleString()} points, m/z ${fmt(sp.mz[0], 2)}–${fmt(sp.mz[sp.mz.length - 1], 2)}, median spacing ${st.native.toPrecision(3)} m/z.`;
@@ -1931,6 +1992,17 @@ function rtUpdate() {
   ticP.d.regions = [{ x0: Math.min(a, b), x1: Math.max(a, b), c: 'acc2' }]; ticP.render();
   $('rtInfo').textContent = sc.length ? `${sc.length} MS1 scans selected (#${sc[0].scan}–${sc[sc.length - 1].scan}, RT ${fmt(sc[0].rt, 2)}–${fmt(sc[sc.length - 1].rt, 2)} min). Drag to change · Shift-drag to zoom.` : 'No MS1 scans in this window.';
 }
+// Compare the averaged RT window with the elution width (TIC FWHM) of the tallest peak inside it.
+function rtWindowCheck(sc) {
+  const t = rawState.tic, rt = rawState.rt; if (!t || !sc.length) return '';
+  const lo = sc[0].rt, hi = sc[sc.length - 1].rt; let k = -1;
+  for (let i = 0; i < t.length; i++) if (rt[i] >= lo && rt[i] <= hi && (k < 0 || t[i] > t[k])) k = i;
+  if (k < 0) return '';
+  let l = k, r = k; while (l > 0 && t[l - 1] >= t[k] / 2) l--; while (r < t.length - 1 && t[r + 1] >= t[k] / 2) r++;
+  const fw = Math.max(rt[r] - rt[l], 1e-3), w = hi - lo;
+  if (w <= 2 * fw) return '';
+  return `The averaged window (${w.toFixed(2)} min, ${sc.length} scans) is ${(w / fw).toFixed(1)}× the elution FWHM of the main TIC peak (${fw.toFixed(2)} min, RT ${rt[l].toFixed(2)}–${rt[r].toFixed(2)}). Co-eluting species and background are averaged in; consider "Auto window" or a window around the peak of interest.`;
+}
 function autoRT() {
   const t = rawState.tic, rt = rawState.rt; if (!t) return;
   let k = 0; for (let i = 1; i < t.length; i++) if (t[i] > t[k]) k = i;
@@ -1948,7 +2020,9 @@ $('rtAvg').addEventListener('click', async () => {
     $('prog').style.width = '0%';
     const nm = `${rawState.file.name} · scans ${sc[0].scan}–${sc[sc.length - 1].scan} · RT ${sc[0].rt.toFixed(2)}–${sc[sc.length - 1].rt.toFixed(2)} min (${sc.length} averaged)`;
     loadData(sp, nm);
-    setStatus(`Averaged ${sc.length} scans in ${Math.round(performance.now() - t0)} ms. ` + $('status').textContent);
+    st.rtWarn = rtWindowCheck(sc);
+    setStatus(`Averaged ${sc.length} scans in ${Math.round(performance.now() - t0)} ms. ` + (st.rtWarn ? 'Warning: ' + st.rtWarn + ' ' : '') + $('status').textContent, !!st.rtWarn);
+    if (st.rtWarn) $('dataInfo').innerHTML = esc($('dataInfo').textContent) + `<div class="warnbox">${esc(st.rtWarn)}</div>`;
   } catch (e) { setStatus(e.message || String(e), true); }
 });
 $('usePaste').addEventListener('click', () => { const t = $('paste').value; if (!t.trim()) { setStatus('Paste a spectrum first.', true); return; } loadText(t, 'Pasted spectrum'); });
@@ -2077,34 +2151,48 @@ function updateSeq() {
   reassign(); renderKpis();
 }
 function speciesObservations() {
-  // map species → peaks where it is the best assignment (obs) or only an alternative candidate (poss)
-  const obs = new Map(), poss = new Map();
-  if (!st.res) return { obs, poss };
+  // species → peaks: best assignment confident (obs), best assignment tentative (tent),
+  // or only a candidate / an unassigned best guess (poss)
+  const obs = new Map(), tent = new Map(), poss = new Map();
+  if (!st.res) return { obs, tent, poss };
   st.peaks.forEach((q, i) => {
-    const m = q.mod; if (!m || !m.seq) return;
+    const m = q.mod; if (!m || !m.seq || /harmonic/.test(q.flag || '')) return;
     const list = (m.monoMatches && m.monoMatches.length ? m.monoMatches : m.matches) || [];
     list.forEach((h, k) => {
-      const tgt = k === 0 ? obs : poss, e = { peak: i + 1, q, h, mods: h.text.slice(h.sp.label.length).replace(/^ \+ /, '') };
+      const tgt = k === 0 && h.tier === 'confident' ? obs : k === 0 && h.tier === 'tentative' ? tent : poss, e = { peak: i + 1, q, h, mods: h.text.slice(h.sp.label.length).replace(/^ \+ /, '') };
       if (!tgt.has(h.sp)) tgt.set(h.sp, []); tgt.get(h.sp).push(e);
     });
   });
-  for (const k of obs.keys()) poss.delete(k);
-  return { obs, poss };
+  for (const k of obs.keys()) { tent.delete(k); poss.delete(k); }
+  for (const k of tent.keys()) poss.delete(k);
+  return { obs, tent, poss };
+}
+// row order of the expected-species table: observed (by area), tentative (by area), possible, rest
+function speciesOrder(sp, ob) {
+  const area = l => (l || []).reduce((a, e) => a + e.q.area, 0), idx = sp.map((s, i) => i);
+  if ($('spSort').value !== 'obs' || !st.res) return idx;
+  const rank = i => ob.obs.has(sp[i]) ? 0 : ob.tent.has(sp[i]) ? 1 : ob.poss.has(sp[i]) ? 2 : 3;
+  const ar = i => area(ob.obs.get(sp[i]) || ob.tent.get(sp[i]));
+  return idx.sort((a, b) => rank(a) - rank(b) || ar(b) - ar(a) || a - b);
 }
 function renderSpecies() {
   const sp = seqState.species; if (!sp.length) { $('spPanel').hidden = true; return; }
   $('spPanel').hidden = false;
-  const { obs, poss } = speciesObservations(), main = sp[0];
-  const nObs = obs.size, tot = st.peaks.reduce((a, q) => a + q.area, 0);
-  const idx = sp.map((s, i) => i).filter(i => seqState.showAll || i < 12 || obs.has(sp[i]) || poss.has(sp[i]));
-  $('spInfo').innerHTML = `${sp.length} species, sorted by how far each departs from the expected product (first row). Average masses.` + (st.res ? ` <span class="chip">observed</span>${nObs} species are the best assignment of a deconvolved peak; <span class="chip p">possible</span>${poss.size} more appear only as alternatives.` + (!seqState.showAll && idx.length > 12 ? ' Observed and possible species are always listed.' : '') : '');
+  const ob = speciesObservations(), { obs, tent, poss } = ob, main = sp[0];
+  const tot = st.peaks.filter(q => !/harmonic/.test(q.flag || '')).reduce((a, q) => a + q.area, 0);
+  const shown = i => seqState.showAll || i < 12 || obs.has(sp[i]) || tent.has(sp[i]) || poss.has(sp[i]);
+  const idx = speciesOrder(sp, ob).filter(shown);
+  const byObs = $('spSort').value === 'obs' && st.res;
+  $('spInfo').innerHTML = `${sp.length} species${byObs ? ', observed first (by peak area), then tentative, possible and the rest; # is the order by departure from the expected product' : ', sorted by how far each departs from the expected product (#1)'}. Average masses.` + (st.res ? ` <span class="chip">observed</span>${obs.size} confident best assignments; <span class="chip t">tentative</span>${tent.size}; <span class="chip p">possible</span>${poss.size} appear only as candidates.` + (!seqState.showAll && sp.length > 12 ? ' Observed, tentative and possible species are always listed.' : '') : '');
   $('spAll').textContent = seqState.showAll ? 'Show fewer' : `Show all (${sp.length})`; $('spAll').hidden = sp.length <= 12;
   const fmtObs = (list, strong) => list.map(e => `${strong ? '' : '('}peak ${e.peak}: ${fmt(e.q.avg, 2)} Da, ${e.h.err >= 0 ? '+' : ''}${Number.isFinite(e.h.ppm) && e.q.mod.monoMatches && e.q.mod.monoMatches.includes(e.h) ? e.h.ppm.toFixed(1) + ' ppm' : e.h.err.toFixed(2) + ' Da'}${e.mods ? ' + ' + esc(e.mods) : ''}${strong && tot > 0 ? ` · ${(e.q.area / tot * 100).toFixed(1)}% of area` : ''}${strong ? '' : ')'}`).join('<br>');
-  $('spBody').innerHTML = idx.map(i => { const s = sp[i], o = obs.get(s), p = poss.get(s);
-    return `<tr class="${s.main ? 'main' : ''} ${o ? 'obs' : p ? 'poss' : ''}"><td>${i + 1}</td><td>${esc(s.label)}${s.main ? ' (expected)' : ''}</td><td class="ob">${o ? '<span class="chip">observed</span><br>' + fmtObs(o, true) : p ? '<span class="chip p">possible</span><br>' + fmtObs(p, false) : (st.res ? '–' : '')}</td><td>${fmt(s.mass, 2)}</td><td>${s.mono ? fmt(s.mono, 4) : '–'}</td><td>${i ? (s.mass - main.mass >= 0 ? '+' : '') + fmt(s.mass - main.mass, 2) : '–'}</td><td>${s.len}</td></tr>`; }).join('');
+  $('spBody').innerHTML = idx.map(i => { const s = sp[i], o = obs.get(s), t = tent.get(s), p = poss.get(s);
+    const cell = o ? '<span class="chip">observed</span><br>' + fmtObs(o, true) : t ? '<span class="chip t">tentative</span><br>' + fmtObs(t, true) : p ? '<span class="chip p">possible</span><br>' + fmtObs(p, false) : (st.res ? '–' : '');
+    return `<tr class="${s.main ? 'main' : ''} ${o ? 'obs' : t ? 'tent' : p ? 'poss' : ''}"><td>${i + 1}</td><td>${esc(s.label)}${s.main ? ' (expected)' : ''}</td><td class="ob">${cell}</td><td>${fmt(s.mass, 2)}</td><td>${s.mono ? fmt(s.mono, 4) : '–'}</td><td>${i ? (s.mass - main.mass >= 0 ? '+' : '') + fmt(s.mass - main.mass, 2) : '–'}</td><td>${s.len}</td></tr>`; }).join('');
 }
+$('spSort').addEventListener('change', renderSpecies);
 $('spAll').addEventListener('click', () => { seqState.showAll = !seqState.showAll; renderSpecies(); });
-$('spCsv').addEventListener('click', () => { const { obs, poss } = speciesObservations(); const rows = [['species', 'observed', 'observed_peaks', 'average_mass_Da', 'monoisotopic_mass_Da', 'formula', 'delta_vs_expected_Da', 'length_aa', 'expected', 'sequence']]; const m = seqState.species[0]; seqState.species.forEach(s => { const o = obs.get(s), p = poss.get(s); rows.push(['"' + s.label + '"', o ? 'best assignment' : p ? 'alternative' : '', '"' + (o || p || []).map(e => 'peak ' + e.peak + ' ' + e.q.avg.toFixed(2) + (e.mods ? ' + ' + e.mods : '')).join('; ') + '"', s.mass.toFixed(3), s.mono ? s.mono.toFixed(4) : '', s.formula ? fStr(s.formula) : '', (s.mass - m.mass).toFixed(3), s.len, s.main ? 'yes' : '', s.seq]); }); const t = csv(rows); save(`${base()}_expected_species_${stamp()}.csv`, t, t); });
+$('spCsv').addEventListener('click', () => { const ob = speciesObservations(), { obs, tent, poss } = ob; const rows = [['rank', 'species', 'observed', 'observed_peaks', 'average_mass_Da', 'monoisotopic_mass_Da', 'formula', 'delta_vs_expected_Da', 'length_aa', 'expected', 'sequence']]; const m = seqState.species[0]; speciesOrder(seqState.species, ob).forEach(i => { const s = seqState.species[i], o = obs.get(s), t = tent.get(s), p = poss.get(s); rows.push([i + 1, '"' + s.label + '"', o ? 'observed (confident)' : t ? 'tentative' : p ? 'candidate only' : '', '"' + (o || t || p || []).map(e => 'peak ' + e.peak + ' ' + e.q.avg.toFixed(2) + (e.mods ? ' + ' + e.mods : '')).join('; ') + '"', s.mass.toFixed(3), s.mono ? s.mono.toFixed(4) : '', s.formula ? fStr(s.formula) : '', (s.mass - m.mass).toFixed(3), s.len, s.main ? 'yes' : '', s.seq]); }); const t = csv(rows); save(`${base()}_expected_species_${stamp()}.csv`, t, t); });
 let seqT = 0;
 $('seq').addEventListener('input', () => { clearTimeout(seqT); seqT = setTimeout(updateSeq, 250); });
 for (const id of ['seqMet', 'seqSS', 'seqProt', 'seqTrunc', 'ncaaCustom', 'chromType', 'chromPos', 'chromCustom', 'chromFrag']) $(id).addEventListener('change', updateSeq);
@@ -2159,11 +2247,11 @@ function annotate(peaks, ui) {
   if (ui.seqAnnot && ui.species.length) {
     const main = ui.species[0], mods = ui.mods.filter(m => !DUPN.has(m.n));
     const res = annotateWithSpecies(peaks, ui.species, mods, { tol: ui.tol, depth: ui.depth, topN: ui.topN });
-    peaks.forEach((q, i) => { q.mod = { delta: q.avg - main.mass, ref: main.mass, useTheo: true, isRef: false, seq: true, matches: res[i].matches }; });
+    peaks.forEach((q, i) => { q.mod = { delta: q.avg - main.mass, ref: main.mass, useTheo: true, isRef: false, seq: true, matches: res[i].matches, alts: res[i].alts, tier: res[i].tier }; });
     const mp = peaks.filter(q => Number.isFinite(q.mono));
     if (ui.mono && mp.length && main.mono) {
       const rm = annotateWithSpecies(mp, ui.species, mods, { ppm: ui.monoTol, mono: true, depth: ui.depth, topN: ui.topN });
-      mp.forEach((q, i) => { q.mod.monoMatches = rm[i].matches; q.mod.monoDelta = q.mono - main.mono; });
+      mp.forEach((q, i) => { q.mod.monoMatches = rm[i].matches; q.mod.monoAlts = rm[i].alts; q.mod.monoDelta = q.mono - main.mono; });
     }
     return;
   }
@@ -2183,8 +2271,9 @@ function pick() {
 function modText(md) {
   const fmtH = (h, mono) => `${h.text} (${h.err >= 0 ? '+' : ''}${mono ? h.err.toFixed(4) + ' Da, ' + (h.ppm >= 0 ? '+' : '') + h.ppm.toFixed(1) + ' ppm' : h.err.toFixed(2)})`;
   if (md.seq) {
-    let t = md.matches.length ? md.matches.map(h => fmtH(h, false)).join('; ') : 'no species or modification within tolerance';
-    if (md.monoMatches) t = (md.monoMatches.length ? 'Mono: ' + md.monoMatches.map(h => fmtH(h, true)).join('; ') : 'Mono: no match within tolerance') + ' | Avg: ' + t;
+    const tierTxt = l => { const h = l[0]; if (!h) return ''; return h.tier === 'confident' ? 'Confident: ' : h.tier === 'tentative' ? (h.ambiguous ? 'Tentative (ambiguous): ' : 'Tentative: ') : 'Unassigned; closest candidates: '; };
+    let t = md.matches.length ? tierTxt(md.matches) + md.matches.map(h => fmtH(h, false)).join('; ') : 'Unassigned: no species or modification within tolerance';
+    if (md.monoMatches) t = (md.monoMatches.length ? 'Mono ' + tierTxt(md.monoMatches).toLowerCase() + md.monoMatches.map(h => fmtH(h, true)).join('; ') : 'Mono: no match within tolerance') + ' | Avg: ' + t;
     return t;
   }
   if (md.isRef) return md.useTheo ? 'matches theoretical mass' : 'reference (tallest peak)';
@@ -2219,7 +2308,7 @@ function renderKpis() {
   const sd = q.zm && q.zm.n > 1 ? ` ± ${q.zm.sd.toFixed(2)}` : '';
   const mono = Number.isFinite(q.mono) ? `<div class="sm"><b>${fmt(q.mono, 4)}${q.monoFit.n > 1 ? ' ± ' + q.monoFit.sd.toFixed(4) : ''}</b><span>monoisotopic (Da, ${q.monoFit.n} z, ${q.monoFit.src})</span></div>` : '';
   const tm = topMatch(q);
-  k.innerHTML = `<div><b>${fmt(q.avg, 2)}${sd} Da</b><span>average mass, peak ${st.sel + 1} of ${st.peaks.length}${q.zm && q.zm.n ? ` · SD over ${q.zm.n} charge states` : ''}</span></div>${mono}<div class="sm"><b>${fmt(q.apex, 2)}</b><span>apex (Da)</span></div>${dd}${tm ? `<div class="sm"><b>${esc(tm.short || tm.text)}</b><span>best assignment</span></div>` : ''}<div class="sm"><b>${st.res.r2.toFixed(4)}</b><span>fit R² · ${st.res.iter} iterations</span></div>`;
+  k.innerHTML = `<div><b>${fmt(q.avg, 2)}${sd} Da</b><span>average mass, peak ${st.sel + 1} of ${st.peaks.length}${q.zm && q.zm.n ? ` · SD over ${q.zm.n} charge states` : ''}</span></div>${mono}<div class="sm"><b>${fmt(q.apex, 2)}</b><span>apex (Da)</span></div>${dd}${tm ? `<div class="sm"><b>${esc(tm.short || tm.text)}</b><span>best assignment · <span class="tier ${tm.tier[0]}">${tm.tier}</span></span></div>` : ''}<div class="sm"><b>${st.res.r2.toFixed(4)}</b><span>fit R² · ${st.res.iter} iterations</span></div>`;
   k.hidden = false;
 }
 function renderZ() {
@@ -2232,11 +2321,12 @@ function renderZ() {
 }
 $('zCsv').addEventListener('click', () => { const q = st.peaks[st.sel]; if (!q) return; const per = q.monoFit ? Object.fromEntries(q.monoFit.per.map(p => [p.z, p])) : {}; const rows = [['z', 'mz_centroid', 'mass_Da', 'rel_intensity', 'used', 'mono_fit_Da', 'mono_fit_cosine']]; q.zm.rows.forEach(r => { const pm = per[r.z]; rows.push([r.z, r.mz.toFixed(5), r.mass.toFixed(3), r.rel.toFixed(4), r.weak ? 'weak' : r.out ? 'outlier' : 'yes', pm && pm.ok ? pm.mono.toFixed(5) : '', pm && pm.cos ? pm.cos.toFixed(4) : '']); }); const t = csv(rows); save(`${base()}_charge_states_peak${st.sel + 1}_${stamp()}.csv`, t, t); });
 function renderComp() {
-  const g = composition(st.peaks); st.comp = g;
+  const g = composition(st.peaks, { tentative: $('compTent').checked }); st.comp = g;
   if (!g.length) { $('compPanel').hidden = true; return; }
   $('compPanel').hidden = false;
   $('compBody').innerHTML = g.map(gr => `<div><h3>${esc(gr.title)}</h3>${gr.rows.map(r => `<div class="bar2"><span>${esc(r.label)}</span><span class="t"><i style="width:${Math.max(0.5, r.pct).toFixed(1)}%"></i></span><span class="v">${r.pct.toFixed(1)}%</span></div>`).join('')}</div>`).join('');
 }
+$('compTent').addEventListener('change', renderComp);
 $('compCsv').addEventListener('click', () => { if (!st.comp) return; const rows = [['group', 'category', 'percent_of_total_area']]; st.comp.forEach(g => g.rows.forEach(r => rows.push(['"' + g.title + '"', '"' + r.label + '"', r.pct.toFixed(2)]))); const t = csv(rows); save(`${base()}_composition_${stamp()}.csv`, t, t); });
 
 // ---------- comparison with a pinned reference ----------
@@ -2341,7 +2431,7 @@ $('saveP').addEventListener('click', () => { const t = JSON.stringify(paramsObj(
 // ---------- session save / load ----------
 function collectInputs() {
   const o = {};
-  document.querySelectorAll('aside input[id], aside select[id], aside textarea[id], #rt0, #rt1').forEach(el => { if (el.type === 'file' || el.id === 'paste') return; o[el.id] = el.type === 'checkbox' ? el.checked : el.value; });
+  document.querySelectorAll('aside input[id], aside select[id], aside textarea[id], #rt0, #rt1, #compTent, #spSort').forEach(el => { if (el.type === 'file' || el.id === 'paste') return; o[el.id] = el.type === 'checkbox' ? el.checked : el.value; });
   o._cats = Object.fromEntries([...document.querySelectorAll('#modCats input')].map(i => [i.dataset.cat, i.checked]));
   o._mis = Object.fromEntries([...document.querySelectorAll('#misAA input')].map(i => [i.dataset.aa, i.checked]));
   o._ncaa = [...document.querySelectorAll('#ncaaSites select')].map(x => x.value);
@@ -2385,20 +2475,23 @@ function buildReport() {
   const css = 'body{font:14px/1.5 Arial,Helvetica,sans-serif;color:#111;max-width:1000px;margin:24px auto;padding:0 20px}h1{font-size:24px;margin:0 0 4px}h2{font-size:17px;margin:26px 0 8px;border-bottom:1px solid #ccc;padding-bottom:3px}table{border-collapse:collapse;width:100%;font-size:12.5px}th,td{border-bottom:1px solid #ddd;padding:4px 6px;text-align:right;vertical-align:top}th:first-child,td:first-child{text-align:left}td.l,th.l{text-align:left}.k{display:flex;flex-wrap:wrap;gap:8px 28px}.k b{font-size:20px;display:block}.mut{color:#555}.bar{display:grid;grid-template-columns:16em 1fr 4em;gap:8px;align-items:center;margin:2px 0}.bar i{display:block;height:10px;background:#00a862}svg{max-width:100%;height:auto}pre{white-space:pre-wrap;font-size:11.5px;background:#f6f6f6;padding:8px}@media print{h2{break-after:avoid}table,svg{break-inside:avoid}}';
   const e = esc, rows = [];
   rows.push(`<h1>Intact protein MS report</h1><div class="mut">${e(now.toString())} · ProMass + IPMA</div>`);
-  rows.push(`<h2>Sample</h2><div>${e(st.name || '')}</div>`);
+  rows.push(`<h2>Sample</h2><div>${e(st.name || '')}</div>${st.rtWarn ? `<p style="border-left:4px solid #c60;padding:4px 10px"><b>RT window:</b> ${e(st.rtWarn)}</p>` : ''}`);
   if (q) rows.push(`<h2>Summary</h2><div class="k"><div><b>${fmt(q.avg, 2)}${q.zm && q.zm.n > 1 ? ' ± ' + q.zm.sd.toFixed(2) : ''} Da</b><span class="mut">average mass (main peak; SD over ${q.zm ? q.zm.n : 0} charge states)</span></div>${Number.isFinite(q.mono) ? `<div><b>${fmt(q.mono, 4)}${q.monoFit.n > 1 ? ' ± ' + q.monoFit.sd.toFixed(4) : ''} Da</b><span class="mut">monoisotopic (${q.monoFit.n} charge states)</span></div>` : ''}${sp.length ? `<div><b>${fmt(sp[0].mass, 2)} Da</b><span class="mut">expected (${e(sp[0].label)})${sp[0].mono ? ', mono ' + fmt(sp[0].mono, 4) : ''}</span></div>` : ''}<div><b>${st.res.r2.toFixed(4)}</b><span class="mut">fit R²</span></div></div>`);
   if (sp.length) {
     const seq = cleanSeq($('seq').value);
-    rows.push(`<h2>Sequence and expected species</h2><pre>${e(seq.replace(/(.{10})/g, '$1 ').replace(/(.{55})/g, '$1\n'))}</pre><div class="mut">${e($('seqInfo').textContent)}</div><table><tr><th>#</th><th class="l">Species</th><th>Average (Da)</th><th>Mono (Da)</th></tr>${sp.slice(0, 15).map((s, i) => `<tr><td>${i + 1}</td><td class="l">${e(s.label)}${s.main ? ' (expected)' : ''}</td><td>${fmt(s.mass, 2)}</td><td>${s.mono ? fmt(s.mono, 4) : '–'}</td></tr>`).join('')}</table>${sp.length > 15 ? `<div class="mut">${sp.length - 15} more species not shown.</div>` : ''}`);
+    const ob = speciesObservations(), ord = speciesOrder(sp, ob), tot = P.filter(p => !/harmonic/.test(p.flag || '')).reduce((a, p) => a + p.area, 0);
+    const obsCell = s => { const l = ob.obs.get(s) || ob.tent.get(s) || ob.poss.get(s); if (!l) return '–'; const tag = ob.obs.has(s) ? '<b>observed</b>' : ob.tent.has(s) ? '<b>tentative</b>' : 'candidate only'; return tag + ': ' + l.map(x => `peak ${x.peak} (${fmt(x.q.avg, 2)}, ${x.h.err >= 0 ? '+' : ''}${x.h.err.toFixed(2)} Da${x.mods ? ' + ' + e(x.mods) : ''}${!ob.poss.has(s) && tot ? ', ' + (x.q.area / tot * 100).toFixed(1) + '%' : ''})`).join('; '); };
+    const shownR = ord.filter((i, k) => k < 15 || ob.obs.has(sp[i]) || ob.tent.has(sp[i]));
+    rows.push(`<h2>Sequence and expected species</h2><pre>${e(seq.replace(/(.{10})/g, '$1 ').replace(/(.{55})/g, '$1\n'))}</pre><div class="mut">${e($('seqInfo').textContent)}</div><table><tr><th>#</th><th class="l">Species</th><th class="l">Observed</th><th>Average (Da)</th><th>Mono (Da)</th></tr>${shownR.map(i => { const s = sp[i]; return `<tr><td>${i + 1}</td><td class="l">${e(s.label)}${s.main ? ' (expected)' : ''}</td><td class="l">${obsCell(s)}</td><td>${fmt(s.mass, 2)}</td><td>${s.mono ? fmt(s.mono, 4) : '–'}</td></tr>`; }).join('')}</table><div class="mut">${$('spSort').value === 'obs' ? 'Observed species first (by peak area). ' : ''}# = order by departure from the expected product.${sp.length > shownR.length ? ` ${sp.length - shownR.length} more species not shown.` : ''}</div>`);
   }
   rows.push(`<h2>Deconvolved mass spectrum</h2>${massP.exportSVG(1000, 600)}`);
   rows.push(`<h2>m/z spectrum</h2>${mzP.exportSVG(1000, 600)}`);
   rows.push(`<h2>Peaks</h2><table><tr><th>#</th><th>Average (Da)</th><th>± SD (n)</th><th>Mono (Da)</th><th>Area %</th><th>Charges</th><th class="l">Assignment</th></tr>${P.map((p, i) => `<tr><td>${i + 1}</td><td>${fmt(p.avg, 2)}</td><td>${sdTxt(p)}</td><td>${Number.isFinite(p.mono) ? fmt(p.mono, 4) : '–'}</td><td>${p.pct.toFixed(1)}</td><td>${e(p.zText)}</td><td class="l">${p.mod ? e(modText(p.mod)) : '–'}${p.flag ? '<br><span class="mut">' + e(p.flag) + '</span>' : ''}</td></tr>`).join('')}</table>`);
-  if (st.comp && st.comp.length) rows.push(`<h2>Composition (from peak areas)</h2>${st.comp.map(g => `<div><b>${e(g.title)}</b>${g.rows.map(r => `<div class="bar"><span>${e(r.label)}</span><span><i style="width:${r.pct.toFixed(1)}%"></i></span><span>${r.pct.toFixed(1)}%</span></div>`).join('')}</div>`).join('')}<div class="mut">Assumes equal ionisation and detection of all species (semi-quantitative).</div>`);
+  if (st.comp && st.comp.length) rows.push(`<h2>Composition (from peak areas)</h2>${st.comp.map(g => `<div><b>${e(g.title)}</b>${g.rows.map(r => `<div class="bar"><span>${e(r.label)}</span><span><i style="width:${r.pct.toFixed(1)}%"></i></span><span>${r.pct.toFixed(1)}%</span></div>`).join('')}</div>`).join('')}<div class="mut">Assumes equal ionisation and detection of all species (semi-quantitative). Counts ${$('compTent').checked ? 'confident and tentative' : 'only confident'} assignments; harmonic artefacts excluded from the total.</div>`);
   if (q && q.zm && q.zm.rows.length) rows.push(`<h2>Charge-state masses (peak ${st.sel + 1})</h2><table><tr><th>z</th><th>m/z centroid</th><th>Mass (Da)</th><th>Rel. intensity</th><th>Used</th></tr>${q.zm.rows.slice().sort((a, b) => a.z - b.z).map(r => `<tr><td>${r.z}</td><td>${r.mz.toFixed(4)}</td><td>${fmt(r.mass, 2)}</td><td>${(r.rel * 100).toFixed(0)}%</td><td>${r.weak ? 'weak' : r.out ? 'outlier' : 'yes'}</td></tr>`).join('')}</table>`);
   if (cmp.ref && cmp.rows) rows.push(`<h2>Comparison with ${e(cmp.ref.name)}</h2><table><tr><th>Current (Da)</th><th>Reference (Da)</th><th>Δ (Da)</th><th>Current %</th><th>Reference %</th></tr>${cmp.rows.map(r => `<tr><td>${Number.isFinite(r.cur) ? fmt(r.cur, 2) : 'absent'}</td><td>${Number.isFinite(r.ref) ? fmt(r.ref, 2) : 'absent'}</td><td>${Number.isFinite(r.d) ? r.d.toFixed(2) : '–'}</td><td>${r.cp.toFixed(1)}</td><td>${r.rp.toFixed(1)}</td></tr>`).join('')}</table>`);
   rows.push(`<h2>Parameters</h2><pre>${e(JSON.stringify(paramsObj(), null, 2))}</pre>`);
-  rows.push(`<h2>Notes</h2><div class="mut">Average masses from charge-smoothed Richardson–Lucy deconvolution; average mass = intensity-weighted centroid of the deconvolved peak; SD from independent per-charge-state centroids. Assignments from intact mass are hypotheses: isobaric alternatives cannot be distinguished without MS/MS or orthogonal data.</div>`);
+  rows.push(`<h2>Notes</h2><div class="mut">Average masses from charge-smoothed Richardson–Lucy deconvolution; average mass = intensity-weighted centroid of the deconvolved peak; SD from independent per-charge-state centroids. Assignments from intact mass are hypotheses: isobaric alternatives cannot be distinguished without MS/MS or orthogonal data. Confidence: <b>confident</b> = at most two departures from the expected product in total, at most one common modification (Na, K, H₃PO₄, oxidation, (phospho)gluconoylation, fMet, β-ME), |error| ≤ half the tolerance, and no different species within 1 score unit; <b>tentative</b> = up to two departures (a non-common modification counts as two) within the tolerance, or a confident-grade match with a different species close behind; otherwise unassigned. Score = departures + modification penalty (common 1, other 2) + ½(error / (tol/2))².</div>`);
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Intact protein MS report · ${e(st.name || '')}</title><style>${css}</style></head><body>${rows.join('\n')}</body></html>`;
 }
 $('reportBtn').addEventListener('click', () => { if (!st.res) return note('Run a deconvolution first.'); const html = buildReport(); save(`${base()}_report_${stamp()}.html`, html); });
@@ -2450,7 +2543,7 @@ $('batchRun').addEventListener('click', async () => {
       const an = analysePeaks(out.res, out.pre, p, sp, ui);
       let mx = 0; for (const v of out.res.S) if (v > mx) mx = v;
       const main = an.peaks.reduce((a, q) => !a || q.height > a.height ? q : a, null);
-      Object.assign(row, { status: 'done', rt: win, nScans: scans.length, scanRange: [scans[0].scan, scans[scans.length - 1].scan], sp: { mz: sp.mz, y: Float32Array.from(sp.y) }, smooth: pr.smooth, fwhm: pr.fwhm, p, mass: out.res.mass, S100: out.res.S.map(v => v / (mx || 1) * 100), r2: out.res.r2, peaks: an.peaks, main, comp: composition(an.peaks), species: ui.species });
+      Object.assign(row, { status: 'done', rt: win, nScans: scans.length, scanRange: [scans[0].scan, scans[scans.length - 1].scan], sp: { mz: sp.mz, y: Float32Array.from(sp.y) }, smooth: pr.smooth, fwhm: pr.fwhm, p, mass: out.res.mass, S100: out.res.S.map(v => v / (mx || 1) * 100), r2: out.res.r2, peaks: an.peaks, main, comp: composition(an.peaks, { tentative: $('compTent').checked }), species: ui.species });
     } catch (err) { row.status = 'error'; row.error = err.message || String(err); }
     renderBatch();
   }
