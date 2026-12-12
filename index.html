@@ -1,0 +1,1847 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Intact Protein Mass Analyser</title>
+<meta name="claude:search" content="A browser tool that calculates expected protein masses from sequence (including non-canonical amino acids) and deconvolves electrospray mass spectra of intact proteins to neutral average mass, annotating peaks automatically. Open a Thermo .raw file and pick scans on its chromatogram, or paste a text spectrum, set mass and charge ranges, and run a charge-smoothed Richardson-Lucy deconvolution with zoomable spectrum, mass and charge-map plots. Peaks are listed with apex and intensity-weighted average masses, and results export as CSV, SVG, PNG or JSON. Similar to UniDec or MaxEnt deconvolution.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#07130d);--ink:light-dark(#0b0b10,#e8f3ec);--mut:light-dark(#5b6168,#93a69b);--line:light-dark(#dfe3e6,#1f3329);--acc:light-dark(#00a862,#2fd18a);--accink:light-dark(#ffffff,#04120b);--mist:light-dark(#eafaf2,#0d2419);--warn:light-dark(#b45309,#f0a54a);--card:light-dark(#f6f8f9,#0b1c14)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600;line-height:1.1;margin:0}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/smiles-drawer@1.0.10/dist/smiles-drawer.min.js" defer></script>
+<script>try{const t=localStorage.getItem('ipma-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>
+</head>
+<body>
+<style>
+header{background:var(--acc);color:var(--accink)}
+header .in{max-width:1400px;margin:0 auto;padding:18px 20px 16px;display:flex;flex-wrap:wrap;gap:8px 24px;align-items:baseline;justify-content:space-between}
+header h1{font-size:clamp(24px,3.2vw,34px)}
+header p{margin:0;font-size:14px;opacity:.92;max-width:62ch}
+.theme{display:flex;border:1px solid currentColor;border-radius:8px;overflow:hidden}
+.theme button{background:transparent;color:inherit;border:0;padding:6px 12px;min-height:36px;font-size:13px;font-weight:500;cursor:pointer}
+.theme button[aria-pressed=true]{background:var(--accink);color:var(--acc)}
+</style>
+<header><div class="in"><h1>Intact Protein Mass Analyser</h1><p>Sequence → expected masses, m/z → neutral average mass, and automatic peak annotation. Runs entirely in your browser; your data never leaves this page.</p>
+  <div class="theme" role="group" aria-label="Colour theme"><button type="button" data-t="auto" aria-pressed="true">Auto</button><button type="button" data-t="light" aria-pressed="false">Light</button><button type="button" data-t="dark" aria-pressed="false">Dark</button></div></div></header>
+
+<style>
+main{max-width:1400px;margin:0 auto;padding:16px 20px 40px;display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:20px;align-items:start}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+aside{display:grid;gap:12px}
+details.box{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:0 14px}
+details.box>summary{cursor:pointer;list-style:none;padding:12px 0;font-family:"Space Grotesk",sans-serif;font-weight:600;font-size:16px;display:flex;justify-content:space-between;align-items:center;min-height:44px}
+details.box>summary::after{content:"+";color:var(--mut);font-size:20px}
+details.box[open]>summary::after{content:"–"}
+details.box>div{padding:0 0 14px;display:grid;gap:10px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+label{display:grid;gap:3px;font-size:13px;color:var(--mut)}
+label>span.h{font-size:12px;color:var(--mut);opacity:.85}
+input[type=number],input[type=text],select,textarea{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:8px 9px;font-size:16px;color:var(--ink)}
+textarea{min-height:84px;font:13px/1.35 ui-monospace,Menlo,Consolas,monospace;resize:vertical}
+.btn{background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:8px 12px;min-height:40px;cursor:pointer;font-size:14px;font-weight:500}
+.btn:hover{border-color:var(--acc)}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:var(--accink);font-weight:600}
+.btn:disabled{opacity:.5;cursor:default}
+.btns{display:flex;flex-wrap:wrap;gap:6px}
+.note{font-size:13px;color:var(--mut);margin:0;overflow-wrap:anywhere}
+.note.w{color:var(--warn)}
+input[type=file]{font-size:14px;max-width:100%}
+label.chk{display:flex;gap:8px;align-items:center;color:var(--ink);font-size:14px;min-height:32px}
+label.chk input{width:18px;height:18px;accent-color:var(--acc)}
+.cats{display:flex;flex-wrap:wrap;gap:2px 14px}
+.cats label.chk{font-size:13px}
+.site{border:1px solid var(--line);border-radius:8px;padding:8px;display:grid;gap:6px;margin-bottom:6px}
+.site canvas{width:100%;max-width:260px;height:150px;background:transparent}
+.run{position:sticky;top:8px;z-index:3;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px;display:grid;gap:8px}
+.bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden}
+.bar>i{display:block;height:100%;width:0;background:var(--acc)}
+</style>
+<main>
+<aside>
+  <details class="box" open><summary>0 · Protein sequence</summary><div>
+    <label><span>Sequence (one-letter code; mark each ncAA site with <b>X</b>)</span><textarea id="seq" spellcheck="false" placeholder="MGSSHHHHHHSSGENLYFQGS…"></textarea></label>
+    <p class="note" id="seqInfo">Optional. With a sequence, expected species are generated and peaks are annotated automatically.</p>
+    <div id="ncaaSites"></div>
+    <div class="row"><label>N-terminal Met<select id="seqMet"><option value="auto">Auto (E. coli MetAP rule)</option><option value="keep">Retained</option><option value="remove">Removed</option><option value="removeAc">Removed + N-acetylated</option></select></label>
+      <label>Disulfides<select id="seqSS"><option value="reduced">Reduced (expected 0)</option><option value="oxidised">All formed</option><option value="either">Either (no preference)</option></select></label></div>
+    <div class="row"><label>Protease / tag removal<select id="seqProt"><option value="none">None</option><option value="TEV">TEV (ENLYFQ↓G)</option><option value="HRV3C">HRV 3C (LEVLFQ↓GP)</option><option value="thrombin">Thrombin (LVPR↓GS)</option><option value="FXa">Factor Xa (IEGR↓)</option><option value="EK">Enterokinase (DDDDK↓)</option></select><span class="h">product = fragment without His₆</span></label>
+      <label class="chk" style="align-self:end"><input type="checkbox" id="seqTrunc" checked> Truncation at ncAA site</label></div>
+    <div><span class="note">Misincorporation at ncAA sites:</span><div class="cats" id="misAA"></div></div>
+    <details><summary class="note" style="cursor:pointer">Custom ncAAs (name, free amino-acid MW)</summary><textarea id="ncaaCustom" placeholder="MyAzide, 220.23"></textarea></details>
+  </div></details>
+
+  <details class="box" open><summary>1 · Spectrum</summary><div>
+    <label><span>Load a Thermo <b>.raw</b> file, or a text spectrum (m/z, intensity)</span>
+      <input type="file" id="file" accept=".raw,.RAW,.csv,.txt,.tsv,.xy,.asc,.dat,text/plain"></label>
+    <label>…or paste it here
+      <textarea id="paste" placeholder="1234.5678  45210&#10;1234.5728  46890&#10;…"></textarea></label>
+    <div class="btns"><button class="btn" id="usePaste">Use pasted data</button><button class="btn" id="ex1">Example: 25 kDa, resolved</button><button class="btn" id="ex2">Example: 148 kDa, native</button></div>
+    <p class="note" id="dataInfo">No spectrum loaded.</p>
+    <details><summary class="note" style="cursor:pointer">About .raw support</summary>
+      <p class="note">.raw files are read directly in your browser by an independent decoder (a JavaScript port of the open-source OpenTFRaw reader); no Thermo software or library is involved and nothing is uploaded. Supported: RAW format versions 64 and 66 (Q Exactive, Exploris, Orbitrap Fusion/Lumos/Eclipse/Ascend era), profile-mode MS1. Each scan is converted to m/z with its own stored calibration before averaging. A text spectrum exported from Qual Browser (right-click → Export &gt; Clipboard (Exact Mass)) also works.</p></details>
+  </div></details>
+
+  <details class="box" open><summary>2 · Pre-processing</summary><div>
+    <div class="row"><label>m/z min<input type="number" id="mzMin" step="any"></label><label>m/z max<input type="number" id="mzMax" step="any"></label></div>
+    <div class="row">
+      <label>Pre-smooth FWHM (m/z)<input type="number" id="smooth" value="0" min="0" step="0.05"><span class="h">~0.3 merges resolved isotopes</span></label>
+      <label>Baseline window (m/z)<input type="number" id="base" value="0" min="0" step="1"><span class="h">0 = off; ≫ peak width</span></label>
+    </div>
+    <label>Grid step (m/z)<input type="text" id="gstep" value="auto"><span class="h">auto = max(native spacing, peak FWHM / 8)</span></label>
+  </div></details>
+
+  <details class="box" open><summary>3 · Deconvolution</summary><div>
+    <div class="row"><label>Mass min (Da)<input type="number" id="mMin" value="10000" step="any"></label><label>Mass max (Da)<input type="number" id="mMax" value="60000" step="any"></label></div>
+    <div class="row"><label>Mass bin (Da)<input type="number" id="mStep" value="1" min="0.05" step="any"></label><label>Iterations<input type="number" id="iters" value="100" min="1" step="10"></label></div>
+    <div class="row"><label>Charge min<input type="number" id="zMin" value="5" min="1" step="1"></label><label>Charge max<input type="number" id="zMax" value="80" min="1" step="1"></label></div>
+    <div class="row">
+      <label>Peak FWHM (m/z)<input type="number" id="fwhm" value="1" min="0.001" step="any"></label>
+      <label>&nbsp;<button class="btn" id="estBtn" type="button">Estimate from data</button></label>
+    </div>
+    <div class="row">
+      <label>Charge smoothing β<input type="number" id="beta" value="0.5" min="0" max="1" step="0.1"><span class="h">0 = off; suppresses harmonics</span></label>
+      <label>Speed pre-filter<input type="number" id="thresh" value="0" min="0" max="0.5" step="0.005"><span class="h">0 = off; &gt;0 can bias ratios</span></label>
+    </div>
+  </div></details>
+
+  <details class="box"><summary>4 · Peaks</summary><div>
+    <div class="row"><label>Min height (%)<input type="number" id="pThr" value="3" min="0" step="0.5"></label><label>Window (Da)<input type="number" id="pWin" value="10" min="0" step="any"><span class="h">min. spacing between picked peaks</span></label></div>
+    <div class="row"><label>Centroid cut-off (% of apex)<input type="number" id="pFrac" value="2" min="0" max="90" step="1"></label><label>Theoretical mass (Da)<input type="number" id="theo" step="any" placeholder="optional"></label></div>
+    <p class="note">Average mass is the intensity-weighted centroid Σ(M·I)/ΣI from the apex down to the cut-off or the nearest valley. The apex is the most abundant mass.</p>
+    <div class="row"><label>Figure style<select id="figStyle"><option value="journal">Journal (filled, L-axes)</option><option value="interactive">Interactive (line, grid)</option></select></label>
+      <label>Peak labels<select id="figLabel"><option value="avg">Average mass</option><option value="apex">Apex mass</option><option value="none">None</option></select></label></div>
+    <label class="chk"><input type="checkbox" id="showFit" checked> Show model fit on the m/z spectrum</label>
+  </div></details>
+
+  <details class="box"><summary>5 · Modifications</summary><div>
+    <label class="chk"><input type="checkbox" id="modOn" checked> Match mass differences to known modifications</label>
+    <label class="chk"><input type="checkbox" id="seqAnnot" checked> With a sequence: annotate against its expected species (± modifications)</label>
+    <div class="row"><label>Reference<select id="modRef"><option value="auto">Tallest peak</option><option value="theo">Theoretical mass (section 4)</option></select></label>
+      <label>Tolerance (± Da)<input type="number" id="modTol" value="1" min="0.01" step="0.1"></label></div>
+    <div class="row"><label>Max. combined<select id="modDepth"><option value="1">1 modification</option><option value="2" selected>2 different</option><option value="3">3 different</option></select><span class="h">plus up to 3× the same one</span></label>
+      <label>Candidates shown<input type="number" id="modTop" value="3" min="1" max="10" step="1"></label></div>
+    <div class="cats" id="modCats"></div>
+    <label>Custom shifts (name, Δ average mass in Da; one per line)<textarea id="modCustom" placeholder="Lanthanide tag C1, 543.2&#10;Tb³⁺ (−3H), 155.90"></textarea></label>
+    <label class="chk"><input type="checkbox" id="modAnnot"> Write the best assignment on the figure</label>
+    <p class="note">Shifts are average masses. Candidates are ranked by fewest modifications, then by error. Isobaric alternatives (e.g. +178.14 gluconoylation vs Hex + O) cannot be told apart by intact mass alone: treat assignments as hypotheses to confirm by MS/MS or other data.</p>
+  </div></details>
+
+  <div class="run">
+    <div class="btns"><button class="btn pri" id="runBtn" disabled>Run deconvolution</button><button class="btn" id="stopBtn" disabled>Stop</button><button class="btn" id="saveP">Parameters JSON</button></div>
+    <div class="bar"><i id="prog"></i></div>
+    <p class="note" id="status">Load a spectrum to begin.</p>
+  </div>
+</aside>
+
+<style>
+section.panel{border:1px solid var(--line);border-radius:10px;padding:12px 14px 10px;margin-bottom:16px}
+.ph{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:space-between;margin-bottom:4px}
+.ph h2{font-size:18px}
+.tools{display:flex;flex-wrap:wrap;gap:4px}
+.tools .btn{min-height:34px;padding:4px 9px;font-size:13px}
+svg.plot{display:block;width:100%;height:330px;touch-action:pan-y;user-select:none;cursor:crosshair}
+.hint{font-size:12px;color:var(--mut);margin:2px 0 0}
+.kpis{display:flex;flex-wrap:wrap;gap:10px 28px;align-items:flex-end;background:var(--mist);border-radius:10px;padding:14px 16px;margin-bottom:16px}
+.kpis div{display:grid}
+.kpis b{font-family:"Space Grotesk",sans-serif;font-size:clamp(26px,3.4vw,40px);line-height:1.05;font-weight:600}
+.kpis span{font-size:13px;color:var(--mut)}
+.kpis .sm b{font-size:20px}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{font-weight:600;color:var(--mut);font-size:12.5px}
+th:first-child,td:first-child{text-align:left}
+td.f{color:var(--warn);text-align:left;white-space:normal;min-width:12em}
+td.a{text-align:left;white-space:normal;min-width:18em;font-size:13px}
+#spBody td:nth-child(2),#spPanel th:nth-child(2){text-align:left;white-space:normal;min-width:16em}
+tr.main td{background:var(--mist);font-weight:600}
+tr.sel td{background:var(--mist)}
+tbody tr{cursor:pointer}
+.rtrow{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-top:6px}
+.rtrow label{width:9.5em}
+#empty{border:1px dashed var(--line);border-radius:10px;padding:40px 20px;text-align:center;color:var(--mut)}
+</style>
+<div id="right">
+  <div class="kpis" id="kpis" hidden></div>
+
+  <section class="panel" id="ticPanel" hidden>
+    <div class="ph"><h2>Chromatogram (TIC, MS1)</h2>
+      <div class="tools" data-plot="tic"><button class="btn" data-a="in">＋</button><button class="btn" data-a="out">－</button><button class="btn" data-a="reset">Reset</button><button class="btn" data-a="svg">SVG</button><button class="btn" data-a="png">PNG</button><button class="btn" data-a="csv">CSV</button></div></div>
+    <svg class="plot" id="ticPlot" style="height:220px" aria-label="Total ion chromatogram"></svg>
+    <div class="rtrow">
+      <label>RT from (min)<input type="number" id="rt0" step="0.01"></label>
+      <label>RT to (min)<input type="number" id="rt1" step="0.01"></label>
+      <button class="btn" id="rtAuto" type="button">Auto (TIC apex, half height)</button>
+      <button class="btn pri" id="rtAvg" type="button">Average scans</button>
+    </div>
+    <p class="hint" id="rtInfo">Drag across the protein peak to select scans · Shift-drag to zoom · wheel to zoom · double-click to reset.</p>
+  </section>
+
+  <section class="panel">
+    <div class="ph"><h2>Spectrum (m/z)</h2>
+      <div class="tools" data-plot="mz"><button class="btn" data-a="in">＋</button><button class="btn" data-a="out">－</button><button class="btn" data-a="reset">Reset</button><button class="btn" data-a="y2">Y×2</button><button class="btn" data-a="y5">Y÷2</button><button class="btn" data-a="svg">SVG</button><button class="btn" data-a="png">PNG</button><button class="btn" data-a="csv">CSV</button></div></div>
+    <svg class="plot" id="mzPlot" aria-label="m/z spectrum"></svg>
+    <p class="hint">Drag to zoom · Shift-drag to pan · wheel to zoom · double-click to reset. The filled trace is the data, green is the model fit, dashed ticks mark the selected peak's charge states.</p>
+  </section>
+
+  <section class="panel">
+    <div class="ph"><h2>Zero-charge mass spectrum</h2>
+      <div class="tools" data-plot="mass"><button class="btn" data-a="in">＋</button><button class="btn" data-a="out">－</button><button class="btn" data-a="reset">Reset</button><button class="btn" data-a="y2">Y×2</button><button class="btn" data-a="y5">Y÷2</button><button class="btn" data-a="svg">SVG</button><button class="btn" data-a="png">PNG</button><button class="btn" data-a="csv">CSV</button></div></div>
+    <svg class="plot" id="massPlot" aria-label="Deconvolved mass spectrum"></svg>
+    <p class="hint">Click a peak to select it. Shaded band = centroid window (not exported). Exported SVG/PNG use the figure style chosen in section 4.</p>
+  </section>
+
+  <section class="panel" id="spPanel" hidden>
+    <div class="ph"><h2>Expected species (from sequence)</h2>
+      <div class="tools"><button class="btn" id="spCsv">CSV</button><button class="btn" id="spAll">Show all</button></div></div>
+    <p class="hint" id="spInfo"></p>
+    <div class="scroll"><table><thead><tr><th>#</th><th>Species</th><th>Average mass (Da)</th><th>Δ vs expected (Da)</th><th>Length (aa)</th></tr></thead><tbody id="spBody"></tbody></table></div>
+  </section>
+
+  <section class="panel">
+    <div class="ph"><h2>Peaks</h2>
+      <div class="tools"><button class="btn" id="pkCsv">CSV</button><button class="btn" id="pkCopy">Copy table</button></div></div>
+    <div class="scroll"><table><thead><tr><th>#</th><th>Average mass (Da)</th><th>Apex (Da)</th><th>Δ theo (Da)</th><th>Δ (ppm)</th><th>Height %</th><th>Area %</th><th>FWHM (Da)</th><th>Charges</th><th>Δ expected (Da)</th><th>Possible assignment (error, Da)</th><th>Note</th></tr></thead><tbody id="pkBody"><tr><td colspan="12" style="text-align:left;color:var(--mut)">No results yet.</td></tr></tbody></table></div>
+  </section>
+
+  <section class="panel">
+    <div class="ph"><h2>Charge × mass map</h2>
+      <div class="tools" data-plot="map"><button class="btn" data-a="svg">SVG</button><button class="btn" data-a="png">PNG</button><button class="btn" data-a="csv">CSV</button></div></div>
+    <svg class="plot" id="mapPlot" style="height:260px;cursor:default" aria-label="Charge by mass intensity map"></svg>
+    <p class="hint">Follows the mass-spectrum zoom. A real species shows a smooth run of consecutive charges; harmonics show alternating or sparse ones.</p>
+  </section>
+  <p class="note" id="dlNote"></p>
+</div>
+</main>
+
+<script>
+// ===== Data and functions from ProMass2 (elwy-abdelkader/ProMass2) =====
+const RES = {
+  A:71.079,C:103.139,D:115.088,E:129.115,F:147.177,G:57.052,H:137.142,
+  I:113.16,K:128.175,L:113.16,M:131.193,N:114.104,P:97.117,Q:128.131,
+  R:156.189,S:87.078,T:101.105,V:99.133,W:186.214,Y:163.176
+};
+const NCAA=[["155.16","pyrazolyl alanine (pa)"],["234.05","3Brpa"],["281.05","3Ipa"],["189.6","3Clpa"],["180.17","3CNpa"],["200.15","3NO2pa"],["205.217","4-AzaTrp (4AW)"],["229.239","4-CN-Trp"],["205.217","5-AzaTrp (5AW)"],["229.239","5-CN-Trp"],["359.256","5FAzoF"],["205.217","6-AzaTrp (6AW)"],["229.239","6-CN-Trp"],["205.217","7-AzaTrp (7AW)"],["229.239","7-CN-Trp"],["301.350","AAPF"],["207.229","AcetylPhe (AcF)"],["180.207","AminoPhe (AmF)"],["206.205","AzidoPhe (AzF)"],["243.266","BiPyridylAla (BPyA)"],["246.307","BocLys (BocK)"],["221.019","benzoxaboroleAla (BenzoxBoA)"],["209.008","BoronoPhe (BoF)"],["248.045","BoronoTrp (BoW)"],["241.070","BoronoPhenylCys (BoPC)"],["283.125","BromoTrp (BrW)"],["263.27","CBDS"],["233.190","CF3Phe (CF3F)"],["249.189","CF3Tyr (CF3Y)"],["238.671","ChloroTrp (ClW)"],["263.249","Coumarin (Hco)"],["190.202","CyanoPhe (CNF)"],["191.190","mCyanoPyridylAla (mCNP)"],["191.190","pCyanoPyridylAla (pCNP)"],["266.238","CysCF3"],["223.250","CysCNP"],["224.238","CysCNPym"],["231.215","DCPN1"],["201.173","DiFluoroPhe (F2F)"],["217.172","DiFluoroTyr (F2Y)"],["189.214","EthynylPhe"], ["235.615","F2ClF"],["243.30","FetPhC"],["183.182","FluoroPhe (FF)"],["222.219","FluoroTrp (FW)"],["199.181","FluoroTyr (FY)"],["232.239","FormylTrp (CHOW)"],["-21.04","GFP Chromophore (−H5O)"],["316.328","H-Cys(DMNB)"],["220.228","HydroxyTrp (OHW)"],["262.265","MeCOOW"],["234.255","MethoxyTrp (MeOW)"],["179.219","MethylPhe (mF)"],["267.201","NBDO"],["330.17","NBDSe"],["249.23","NitroTrp (NO2W)"],["256.276","oNBCys"],["303.19","oNBSec"],["255.144","PentaFluoroPhe (F5F)"],["340.16","PF7"],["185.072","PhosphoSer (pSer)"],["199.099","PhosphoThr (pThr)"],["219.240","PropargylTyr (ProY)"],["-23.05","RFP Chromophore (−H7O)"],["168.07","Selenocysteine (Sec)"],["291.236","SF5"],["261.248","SulfoTyr (SO3Y)"],["237.299","tBuTyr (tBuY)"],["242.198","TFALys (TFAK)"],["276.408","TMSLys (TMSK)"],["275.424","TMSNLys (TMSNK)"],["219.163","TriFluoroPhe (F3F)"]];
+const SMILES_DB = {
+  "3Brpa": "O=C(O)[C@H](CN1C=CC(Br)=N1)N",
+  "3Clpa": "O=C(O)[C@H](CN1C=CC(Cl)=N1)N",
+  "3Ipa": "O=C(O)[C@H](CN1C=CC(I)=N1)N",
+  "pyrazolyl alanine (pa)": "O=C(O)[C@H](CN1C=CC=N1)N",
+  "3CNpa":                 "O=C(O)[C@H](CN1C=CC(C#N)=N1)N",
+  "3NO2pa":                "O=C([C@@H](N)CN1C=CC([N+]([O-])=O)=N1)O",
+  "5FAzoF":                "N[C@H](C(O)=O)Cc1ccc(/N=N/c2c(F)c(F)c(F)c(F)c2F)cc1",
+  "AcetylPhe (AcF)":       "CC(=O)c1ccc(C[C@@H](N)C(=O)O)cc1",
+  "AminoPhe (AmF)":        "N[C@@H](Cc1ccc(N)cc1)C(=O)O",
+  "4-AzaTrp (4AW)":         "O=C(O)[C@H](CC1=CNC2=CC=CN=C12)N",
+  "5-AzaTrp (5AW)":         "O=C(O)[C@H](CC1=CNC2=CC=NC=C12)N",
+  "6-AzaTrp (6AW)":         "O=C(O)[C@H](CC1=CNC2=CN=CC=C12)N",
+  "7-AzaTrp (7AW)":         "O=C(O)[C@H](CC1=CNC2=NC=CC=C12)N",
+  "AzidoPhe (AzF)":        "N[C@@H](Cc1ccc([N-]=[N+]=[N])cc1)C(=O)O",
+  "BiPyridylAla (BPyA)":   "N[C@H](C(O)=O)Cc1cc(c2ccccn2)ncc1",
+  "BocLys (BocK)":         "CC(C)(C)OC(=O)NCCCC[C@@H](N)C(=O)O",
+  "benzoxaboroleAla (BenzoxBoA)":      "",
+  "BoronoPhe (BoF)":       "N[C@@H](Cc1ccc(B(O)O)cc1)C(=O)O",
+  "BoronoTrp (BoW)":       "O=C([C@@H](N)CC1=CNC2=CC=C(C=C12)B(O)O)O",
+  "BoronoPhenylCys (BoPC)": "N[C@@H](CSc1ccc(B(O)O)cc1)C(=O)O",
+  "BromoTrp (BrW)":        "O=C(O)[C@H](CC1=CNC2=C(Br)C=CC=C12)N",
+  "ChloroTrp (ClW)":       "O=C(O)[C@H](CC1=CNC2=C(Cl)C=CC=C12)N",
+  "Coumarin (HCo)":        "N[C@@H](CCc(cc(=O)o1)c2c1cc(O)cc2)C(O)=O",
+  "CyanoPhe (CNF)":        "N[C@@H](Cc1ccc(C#N)cc1)C(=O)O",
+  "mCyanoPyridylAla (mCNP)": "N[C@H](C(O)=O)Cc1ccnc(C#N)c1",
+  "pCyanoPyridylAla (pCNP)": "N[C@H](C(O)=O)Cc1ccc(C#N)nc1",
+  "4-CN-Trp":               "O=C(O)[C@H](CC1=CNC2=CC=CC(C#N)=C12)N",
+  "5-CN-Trp":               "O=C(O)[C@H](CC1=CNC2=CC=C(C#N)C=C12)N",
+  "6-CN-Trp":               "O=C(O)[C@H](CC1=CNC2=CC(C#N)=CC=C12)N",
+  "7-CN-Trp":               "O=C(O)[C@H](CC1=CNC2=C(C#N)C=CC=C12)N",
+  "CysCF3":                "N[C@H](C(O)=O)CSC1=CC(C(F)(F)F)=CC=N1",
+  "CysCNP":                "N[C@H](C(O)=O)CSC1=CC(C#N)=CC=N1",
+  "CysCNPym":              "N[C@H](C(O)=O)CSC1=NC(C#N)=CC=N1",
+  "DiFluoroPhe (F2F)":     "N[C@H](C(O)=O)Cc1cc(F)cc(F)c1",
+  "DiFluoroTyr (F2Y)":     "N[C@H](C(O)=O)Cc1cc(F)c(O)c(F)c1",
+  "EthynylPhe":            "N[C@H](C(O)=O)Cc1ccc(C#C)cc1",
+  "F2ClF":                 "N[C@H](C(O)=O)Cc1cc(F)c(Cl)c(F)c1",
+  "FluoroPhe (FF)":        "N[C@@H](Cc1ccc(F)cc1)C(=O)O",
+  "FluoroTrp (FW)":        "O=C(O)[C@H](CC1=CNC2=C(F)C=CC=C12)N",
+  "FluoroTyr (FY)":        "N[C@@H](Cc1ccc(O)c(F)c1)C(=O)O",
+  "FormylTrp (CHOW)":      "O=C(O)[C@H](CC1=CNC2=C(C=O)C=CC=C12)N",
+  "H-Cys(DMNB)":           "N[C@@H](CSCc1cc(OC)c(OC)cc1[N+](=O)[O-])C(=O)O",
+  "HydroxyTrp (OHW)":      "O=C(O)[C@H](CC1=CNC2=C(O)C=CC=C12)N",
+  "MethoxyTrp (MeOW)":     "O=C(O)[C@H](CC1=CNC2=C(OC)C=CC=C12)N",
+  "MeCOOW":                "O=C(O)[C@H](CC1=CNC2=C(C(OC)=O)C=CC=C12)N",
+  "MethylPhe (mF)":        "N[C@@H](Cc1ccc(C)cc1)C(=O)O",
+  "NitroTrp (NO2W)":       "O=C(O)[C@H](CC1=CNC2=C([N+]([O-])=O)C=CC=C12)N",
+  "oNBCys":                "N[C@@H](CSCc1ccccc1[N+](=O)[O-])C(=O)O",
+  "PentaFluoroPhe (F5F)":  "N[C@@H](Cc1c(F)c(F)c(F)c(F)c1F)C(=O)O",
+  "SF5":                   "N[C@H](C(O)=O)Cc1ccc(S(F)(F)(F)(F)F)cc1",
+  "PhosphoSer (pSer)":     "N[C@@H](COP(=O)(O)O)C(=O)O",
+  "PhosphoThr (pThr)":     "C[C@@H](OP(=O)(O)O)[C@@H](N)C(=O)O",
+  "PropargylTyr (ProY)":   "N[C@@H](Cc1ccc(OCC#C)cc1)C(=O)O",
+  "Selenocysteine (Sec)":  "N[C@@H](C[SeH])C(=O)O",
+  "SulfoTyr (SO3Y)":       "N[C@@H](Cc1ccc(OS(=O)(=O)O)cc1)C(=O)O",
+  "tBuTyr (tBuY)":         "N[C@@H](Cc1ccc(OC(C)(C)C)cc1)C(=O)O",
+  "TFALys (TFAK)":         "N[C@@H](CCCCNC(=O)C(F)(F)F)C(=O)O",
+  "CF3Phe (CF3F)":         "N[C@@H](Cc1ccc(C(F)(F)F)cc1)C(=O)O",
+  "CF3Tyr (CF3Y)":         "N[C@H](C(O)=O)Cc1ccc(OC(F)(F)F)cc1",
+  "TriFluoroPhe (F3F)":    "N[C@@H](Cc1cc(F)c(F)c(F)c1)C(O)=O",
+};
+const CANON_EXT = { W: 5500, Y: 1490 };
+const NCAA_EXT = {
+  "4-CN-Trp":        [{wl:280, eps:2304}, {wl:305, eps:6041}],
+  "5-CN-Trp":        [{wl:280, eps:4835}],
+  "6-CN-Trp":        [{wl:280, eps:5940}],
+  "7-CN-Trp":        [{wl:280, eps:3064}, {wl:305, eps:8289}],
+  "4-AzaTrp (4AW)":  [{wl:280, eps:6209}, {wl:290, eps:7364}],
+  "5-AzaTrp (5AW)":  [{wl:280, eps:2407}],
+  "6-AzaTrp (6AW)":  [{wl:280, eps:1116}, {wl:325, eps:2611}],
+  "7-AzaTrp (7AW)":  [{wl:280, eps:6453}, {wl:290, eps:7541}],
+  "CBDS":  [{wl:280, eps:11736}, {wl:430, eps:5390}],
+  "NBDO":  [{wl:280, eps:1589}, {wl:470, eps:17833}],
+  "NBDSe":  [{wl:3172, eps:11736}, {wl:490, eps:13457}]
+};
+function calcPi(seq) {
+  const cnt = {D:0,E:0,C:0,H:0,K:0,R:0,Y:0};
+  for (const a of seq) { if (cnt.hasOwnProperty(a)) cnt[a]++; }
+  const pKaN=8.0, pKaC=3.1;
+  const pKa = {D:3.9, E:4.1, C:8.3, H:6.0, K:10.5, R:12.5, Y:10.1};
+  function charge(pH) {
+    let q = 1/(1+Math.pow(10,pH-pKaN))          // N-term
+            + cnt.H/(1+Math.pow(10,pH-pKa.H))
+            + cnt.K/(1+Math.pow(10,pH-pKa.K))
+            + cnt.R/(1+Math.pow(10,pH-pKa.R))
+            - 1/(1+Math.pow(10,pKaC-pH))         // C-term
+            - cnt.D/(1+Math.pow(10,pKa.D-pH))
+            - cnt.E/(1+Math.pow(10,pKa.E-pH))
+            - cnt.C/(1+Math.pow(10,pKa.C-pH))
+            - cnt.Y/(1+Math.pow(10,pKa.Y-pH));
+    return q;
+  }
+  let lo=0, hi=14;
+  for (let i=0;i<200;i++) { const mid=(lo+hi)/2; charge(mid)>0?lo=mid:hi=mid; }
+  return ((lo+hi)/2).toFixed(2);
+}
+function calcExt(seq) {
+  let W=0,Y=0,C=0;
+  for (const a of seq) { if(a==='W')W++; else if(a==='Y')Y++; else if(a==='C')C++; }
+  const reduced  = W*5500 + Y*1490;
+  const oxidized = reduced + Math.floor(C/2)*125;
+  return {reduced, oxidized};
+}
+
+// ===== Deconvolution core (shared by page and Node tests) =====
+const PROTON = 1.007276467;
+const ISO_DM = 1.00235; // averagine mean isotope spacing (Da)
+
+function parseSpectrum(text) {
+  const pts = [];
+  for (const line of text.split(/\r?\n/)) {
+    const t = line.trim();
+    if (!t) continue;
+    const toks = t.split(/[\s,;]+/);
+    const nums = [];
+    for (const s of toks) {
+      if (s === '') continue;
+      const v = Number(s);
+      if (Number.isFinite(v)) nums.push(v); else if (nums.length) break;
+    }
+    if (nums.length >= 2 && nums[0] > 0 && nums[1] >= 0 && toks.length >= 2) pts.push([nums[0], nums[1]]);
+  }
+  pts.sort((a, b) => a[0] - b[0]);
+  const mz = [], y = [];
+  for (const [a, b] of pts) {
+    if (mz.length && a === mz[mz.length - 1]) { y[y.length - 1] += b; continue; }
+    mz.push(a); y.push(b);
+  }
+  return { mz: Float64Array.from(mz), y: Float64Array.from(y) };
+}
+
+function medianSpacing(mz) {
+  const n = mz.length; if (n < 2) return 0;
+  const d = [];
+  const stride = Math.max(1, Math.floor(n / 5000));
+  for (let i = 0; i + 1 < n; i += stride) d.push(mz[i + 1] - mz[i]);
+  d.sort((a, b) => a - b);
+  return d[d.length >> 1];
+}
+
+function gaussSmooth(y, sigPts) {
+  if (!(sigPts > 0.3)) return y;
+  const r = Math.ceil(4 * sigPts), k = new Float64Array(2 * r + 1);
+  let s = 0;
+  for (let i = -r; i <= r; i++) { k[i + r] = Math.exp(-0.5 * (i / sigPts) ** 2); s += k[i + r]; }
+  for (let i = 0; i < k.length; i++) k[i] /= s;
+  const n = y.length, out = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    let a = 0, w = 0;
+    const lo = Math.max(0, i - r), hi = Math.min(n - 1, i + r);
+    for (let j = lo; j <= hi; j++) { a += y[j] * k[j - i + r]; w += k[j - i + r]; }
+    out[i] = a / w;
+  }
+  return out;
+}
+
+// sliding-window min (van Herk / Gil-Werman style via deque)
+function slideMin(y, w) {
+  const n = y.length, out = new Float64Array(n), dq = new Int32Array(n);
+  let h = 0, t = 0;
+  for (let i = 0; i < n + w; i++) {
+    if (i < n) { while (t > h && y[dq[t - 1]] >= y[i]) t--; dq[t++] = i; }
+    const c = i - w; // center index
+    if (c >= 0) { while (dq[h] < c - w) h++; out[c] = y[dq[h]]; }
+  }
+  return out;
+}
+function slideMax(y, w) {
+  const neg = y.map(v => -v);
+  return slideMin(neg, w).map(v => -v);
+}
+
+// Crop, resample to uniform grid, smooth, baseline, normalise
+function preprocess(mz, y, o) {
+  const lo0 = Math.max(o.mzMin || mz[0], mz[0]);
+  const hi0 = Math.min(o.mzMax || mz[mz.length - 1], mz[mz.length - 1]);
+  if (!(hi0 > lo0)) throw new Error('Empty m/z range after cropping.');
+  const step = o.step;
+  const n = Math.floor((hi0 - lo0) / step) + 1;
+  if (n > 3e6) throw new Error('Resampled grid too large (' + n + ' points). Increase the grid step or narrow the m/z range.');
+  const x = new Float64Array(n), sum = new Float64Array(n), cnt = new Uint32Array(n);
+  for (let i = 0; i < n; i++) x[i] = lo0 + i * step;
+  for (let i = 0; i < mz.length; i++) {
+    const k = Math.round((mz[i] - lo0) / step);
+    if (k >= 0 && k < n) { sum[k] += y[i]; cnt[k]++; }
+  }
+  let out = new Float64Array(n);
+  let p = 0;
+  for (let i = 0; i < n; i++) {
+    if (cnt[i]) { out[i] = sum[i] / cnt[i]; continue; }
+    const xv = x[i];
+    while (p + 1 < mz.length && mz[p + 1] < xv) p++;
+    if (p + 1 >= mz.length) { out[i] = y[mz.length - 1]; continue; }
+    const t = (xv - mz[p]) / (mz[p + 1] - mz[p]);
+    out[i] = y[p] + Math.min(1, Math.max(0, t)) * (y[p + 1] - y[p]);
+  }
+  if (o.smoothFWHM > 0) out = gaussSmooth(out, o.smoothFWHM / 2.354820045 / step);
+  let base = null;
+  if (o.baselineWidth > 0) {
+    const w = Math.max(1, Math.round(o.baselineWidth / step / 2));
+    base = gaussSmooth(slideMax(slideMin(out, w), w), w / 2);
+    for (let i = 0; i < n; i++) out[i] = out[i] - base[i];
+  }
+  let mx = 0;
+  for (let i = 0; i < n; i++) { if (out[i] < 0) out[i] = 0; if (out[i] > mx) mx = out[i]; }
+  if (!(mx > 0)) throw new Error('No signal in the selected m/z range.');
+  for (let i = 0; i < n; i++) out[i] /= mx;
+  return { x, y: out, step, scale: mx };
+}
+
+// Estimate FWHM (m/z) of the tallest peak in processed data
+function estimateFWHM(x, y) {
+  let k = 0;
+  for (let i = 1; i < y.length; i++) if (y[i] > y[k]) k = i;
+  const h = y[k] / 2;
+  let l = k, r = k;
+  while (l > 0 && y[l] > h) l--;
+  while (r < y.length - 1 && y[r] > h) r++;
+  const xl = x[l] + (h - y[l]) / (y[l + 1] - y[l] || 1) * (x[l + 1] - x[l]);
+  const xr = x[r - 1] + (y[r - 1] - h) / (y[r - 1] - y[r] || 1) * (x[r] - x[r - 1]);
+  return { fwhm: xr - xl, at: x[k] };
+}
+
+// ---- Engine: 2-D (charge x mass) Richardson-Lucy with charge-state smoothing ----
+function createEngine(x, y, p) {
+  const B = Math.floor((p.massMax - p.massMin) / p.massStep) + 1;
+  const Z = p.zMax - p.zMin + 1;
+  if (!(B > 1) || !(Z > 0)) throw new Error('Check mass and charge ranges.');
+  const N = x.length, x0 = x[0], dx = x[1] - x[0], xN = x[N - 1];
+  const sig = p.fwhm / 2.354820045, R = 3 * sig;
+  const LR = 128, lut = new Float64Array(3 * LR + 3);
+  for (let i = 0; i < lut.length; i++) lut[i] = i <= 3 * LR ? Math.exp(-0.5 * (i / LR) ** 2) : 0;
+  const sc = dx / sig * LR; // index-units -> lut index
+  const M = Z * B;
+  const lo = new Int32Array(M).fill(-1), hi = new Int32Array(M), ci = new Float64Array(M);
+  const colsum = new Float64Array(M), inR = new Uint8Array(M), act = new Uint8Array(M);
+  let ymax = 0; for (let i = 0; i < N; i++) if (y[i] > ymax) ymax = y[i];
+  let work = 0;
+  for (let zi = 0; zi < Z; zi++) {
+    const z = p.zMin + zi;
+    for (let j = 0; j < B; j++) {
+      const m = p.massMin + j * p.massStep, c = (m + z * PROTON) / z;
+      if (c < x0 || c > xN) continue;
+      const e = zi * B + j;
+      inR[e] = 1;
+      const cIdx = (c - x0) / dx;
+      if (p.thresh > 0 && y[Math.round(cIdx)] < p.thresh * ymax) continue;
+      let a = Math.max(0, Math.ceil((c - R - x0) / dx)), b = Math.min(N - 1, Math.floor((c + R - x0) / dx));
+      if (b < a) { a = b = Math.round(cIdx); }
+      let s = 0;
+      for (let k = a; k <= b; k++) s += lut[Math.min(lut.length - 1, Math.round(Math.abs(k - cIdx) * sc))];
+      if (!(s > 0)) continue;
+      lo[e] = a; hi[e] = b; ci[e] = cIdx; colsum[e] = s; act[e] = 1; work += b - a + 1;
+    }
+  }
+  // cache kernel weights when affordable (Float32, <= ~160 MB)
+  let W = null, off = null;
+  if (work <= 4e7) {
+    W = new Float32Array(work); off = new Int32Array(M); let q = 0;
+    for (let e = 0; e < M; e++) {
+      if (!act[e]) continue; off[e] = q; const c = ci[e];
+      for (let k = lo[e]; k <= hi[e]; k++) W[q++] = lut[Math.min(lut.length - 1, Math.round(Math.abs(k - c) * sc))];
+    }
+  }
+  const F = new Float64Array(M);
+  for (let e = 0; e < M; e++) if (act[e]) F[e] = 1;
+  const colHas = new Uint8Array(B);
+  for (let e = 0; e < M; e++) if (act[e]) colHas[e % B] = 1;
+  const cols = []; for (let j = 0; j < B; j++) if (colHas[j]) cols.push(j);
+  let na = 0; for (let e = 0; e < M; e++) if (act[e]) na++;
+  const AL = new Int32Array(na); na = 0; for (let e = 0; e < M; e++) if (act[e]) AL[na++] = e;
+  const yhat = new Float64Array(N), ratio = new Float64Array(N), lg = new Float64Array(Z);
+  const eps = 1e-12;
+  let iter = 0;
+
+  function forward() {
+    yhat.fill(0);
+    if (W) {
+      for (let a = 0; a < AL.length; a++) {
+        const e = AL[a], f = F[e]; if (!(f > 0)) continue;
+        let q = off[e];
+        for (let k = lo[e], b = hi[e]; k <= b; k++) yhat[k] += f * W[q++];
+      }
+      return;
+    }
+    for (let e = 0; e < M; e++) {
+      const f = F[e]; if (!(f > 0)) continue;
+      const c = ci[e];
+      for (let k = lo[e], b = hi[e]; k <= b; k++) yhat[k] += f * lut[Math.min(lut.length - 1, Math.round(Math.abs(k - c) * sc))];
+    }
+  }
+  function step(n) {
+    const beta = p.zSmooth || 0;
+    for (let it = 0; it < n; it++) {
+      forward();
+      for (let k = 0; k < N; k++) ratio[k] = yhat[k] > eps ? y[k] / yhat[k] : 0;
+      for (let a = 0; a < AL.length; a++) {
+        const e = AL[a]; if (!(F[e] > 0)) continue;
+        let s = 0;
+        if (W) { let q = off[e]; for (let k = lo[e], b = hi[e]; k <= b; k++) s += ratio[k] * W[q++]; }
+        else { const c = ci[e]; for (let k = lo[e], b = hi[e]; k <= b; k++) s += ratio[k] * lut[Math.min(lut.length - 1, Math.round(Math.abs(k - c) * sc))]; }
+        F[e] *= s / colsum[e];
+      }
+      if (beta > 0) {
+        let fmax = 0; for (let a = 0; a < AL.length; a++) if (F[AL[a]] > fmax) fmax = F[AL[a]];
+        const floor = fmax * 1e-6, lf = Math.log(floor);
+        for (const j of cols) {
+          for (let zi = 0; zi < Z; zi++) { const e = zi * B + j; const f = F[e]; lg[zi] = f > floor ? Math.log(f) : lf; }
+          for (let zi = 0; zi < Z; zi++) {
+            const e = zi * B + j; if (!act[e] || !(F[e] > 0)) continue;
+            let s = lg[zi], c = 1;
+            if (zi > 0 && inR[e - B]) { s += lg[zi - 1]; c++; }
+            if (zi < Z - 1 && inR[e + B]) { s += lg[zi + 1]; c++; }
+            F[e] = Math.exp((1 - beta) * lg[zi] + beta * s / c);
+          }
+        }
+      }
+      iter++;
+    }
+  }
+  function result() {
+    forward();
+    const S = new Float64Array(B);
+    for (let zi = 0; zi < Z; zi++) for (let j = 0; j < B; j++) S[j] += F[zi * B + j];
+    let ss = 0, st = 0, mean = 0;
+    for (let k = 0; k < N; k++) mean += y[k]; mean /= N;
+    for (let k = 0; k < N; k++) { ss += (y[k] - yhat[k]) ** 2; st += (y[k] - mean) ** 2; }
+    const mass = new Float64Array(B); for (let j = 0; j < B; j++) mass[j] = p.massMin + j * p.massStep;
+    return { mass, S, yhat: Float64Array.from(yhat), F: Float64Array.from(F), Z, B, r2: 1 - ss / st, iter };
+  }
+  return { step, result, work, B, Z, get iter() { return iter; } };
+}
+
+// ---- Peak picking with apex and intensity-weighted (average) mass ----
+function pickPeaks(mass, S, o) {
+  const B = S.length, dM = mass[1] - mass[0];
+  let mx = 0; for (let j = 0; j < B; j++) if (S[j] > mx) mx = S[j];
+  const w = Math.max(1, Math.round((o.window || 10) / dM));
+  const thr = (o.thresh || 0.05) * mx, frac = o.frac ?? 0.1;
+  const peaks = [];
+  for (let j = 1; j < B - 1; j++) {
+    const v = S[j]; if (v < thr) continue;
+    let ok = true;
+    for (let k = Math.max(0, j - w); k <= Math.min(B - 1, j + w); k++) if (S[k] > v || (S[k] === v && k < j)) { ok = false; break; }
+    if (!ok) continue;
+    const a = S[j - 1], b = S[j + 1], den = a - 2 * v + b;
+    const off = den < 0 ? 0.5 * (a - b) / den : 0;
+    const apex = mass[j] + off * dM;
+    const cut = frac * v;
+    let l = j, r = j;
+    while (l > 0 && S[l - 1] >= cut && S[l - 1] <= S[l] * 1.0001) l--;
+    while (r < B - 1 && S[r + 1] >= cut && S[r + 1] <= S[r] * 1.0001) r++;
+    let sm = 0, s = 0;
+    for (let k = l; k <= r; k++) { sm += mass[k] * S[k]; s += S[k]; }
+    const h = v / 2; let hl = j, hr = j;
+    while (hl > 0 && S[hl] > h) hl--;
+    while (hr < B - 1 && S[hr] > h) hr++;
+    const xl = mass[hl] + (h - S[hl]) / ((S[hl + 1] - S[hl]) || 1) * dM;
+    const xr = mass[hr - 1] + (S[hr - 1] - h) / ((S[hr - 1] - S[hr]) || 1) * dM;
+    peaks.push({ idx: j, apex, avg: sm / s, height: v / mx * 100, area: s * dM, lo: mass[l], hi: mass[r], loIdx: l, hiIdx: r, fwhm: xr - xl });
+  }
+  const tot = peaks.reduce((a, q) => a + q.area, 0);
+  for (const q of peaks) q.pct = q.area / tot * 100;
+  // harmonic flags
+  for (const q of peaks) {
+    q.flag = '';
+    for (const r of peaks) {
+      if (r === q || r.height <= q.height) continue;
+      for (const f of [2, 3, 0.5, 1 / 3, 2 / 3, 3 / 2]) {
+        if (Math.abs(q.avg - r.avg * f) < Math.max(3 * dM, 2e-4 * q.avg)) q.flag = 'possible ' + ({2:'2×',3:'3×',0.5:'1/2',1.5:'3/2'}[f] || (Math.abs(f-1/3)<1e-9?'1/3':'2/3')) + ' harmonic of ' + r.avg.toFixed(1);
+      }
+    }
+  }
+  return peaks;
+}
+
+// charge contribution of a mass window
+function chargeProfile(res, zMin, loIdx, hiIdx) {
+  const out = [];
+  for (let zi = 0; zi < res.Z; zi++) {
+    let s = 0; for (let j = loIdx; j <= hiIdx; j++) s += res.F[zi * res.B + j];
+    out.push({ z: zMin + zi, v: s });
+  }
+  return out;
+}
+
+// ---- Synthetic example: averagine Poisson isotopes, Gaussian charge envelope ----
+function poissonDist(lam) {
+  const out = []; let p = Math.exp(-lam), k = 0, cum = 0;
+  while (k < 400) { if (p > 1e-5 || k < lam) out.push(p); cum += p; k++; p = p * lam / k; if (k > lam && p < 1e-5) break; }
+  return out;
+}
+function makeExample(o) {
+  // species: [{avg, rel}]
+  const species = o.species, R = o.resolution, lo = o.mzMin, hi = o.mzMax, step = o.step;
+  const n = Math.floor((hi - lo) / step) + 1;
+  const x = new Float64Array(n), y = new Float64Array(n);
+  for (let i = 0; i < n; i++) x[i] = lo + i * step;
+  let seed = 12345; const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+  for (const sp of species) {
+    const lam = sp.avg / 111.1254 * 0.0555; // averagine heavy-isotope expectation
+    const iso = poissonDist(lam), mono = sp.avg - lam * ISO_DM;
+    const z0 = sp.avg / (o.zCentreMz || 1100), zsd = o.zsd || 4;
+    for (let z = Math.max(1, Math.round(z0 - 3.5 * zsd)); z <= Math.round(z0 + 3.5 * zsd); z++) {
+      const env = Math.exp(-0.5 * ((z - z0) / zsd) ** 2) * sp.rel;
+      for (let k = 0; k < iso.length; k++) {
+        const c = (mono + k * ISO_DM + z * PROTON) / z;
+        if (c < lo || c > hi) continue;
+        const s = c / R / 2.354820045, a = env * iso[k];
+        const i0 = Math.max(0, Math.floor((c - 5 * s - lo) / step)), i1 = Math.min(n - 1, Math.ceil((c + 5 * s - lo) / step));
+        for (let i = i0; i <= i1; i++) y[i] += a * Math.exp(-0.5 * ((x[i] - c) / s) ** 2);
+      }
+    }
+  }
+  let mx = 0; for (let i = 0; i < n; i++) if (y[i] > mx) mx = y[i];
+  for (let i = 0; i < n; i++) y[i] = Math.max(0, y[i] / mx * 1e6 + (o.noise || 0) * 1e6 * (rnd() - 0.5) * 2 + (o.baseline || 0) * 1e6);
+  return { mz: x, y };
+}
+
+if (typeof module !== 'undefined') module.exports = { PROTON, parseSpectrum, medianSpacing, preprocess, estimateFWHM, createEngine, pickPeaks, chargeProfile, makeExample };
+
+// ---- Known modifications / adducts (AVERAGE mass shifts, Da) ----
+// Values from average atomic weights (C 12.0107, H 1.00794, N 14.0067, O 15.9994, S 32.065, P 30.973762, Na 22.98977, K 39.0983).
+const MODS = [
+  // adducts & salts
+  { n: 'Na adduct (+Na −H)', s: 'Na', d: 21.9819, c: 'adduct' },
+  { n: 'K adduct (+K −H)', s: 'K', d: 38.0904, c: 'adduct' },
+  { n: 'NH4 adduct', d: 17.0305, c: 'adduct' },
+  { n: 'Phosphate adduct (H3PO4)', s: 'H₃PO₄', d: 97.9952, c: 'adduct' },
+  { n: 'Sulfate adduct (H2SO4)', s: 'H₂SO₄', d: 98.0785, c: 'adduct' },
+  { n: 'TFA adduct', d: 114.0233, c: 'adduct' },
+  { n: 'Acetonitrile adduct', d: 41.0519, c: 'adduct' },
+  // chemical / sample-handling
+  { n: 'Oxidation (+O)', s: 'Ox', d: 15.9994, c: 'chemical' },
+  { n: 'Deamidation (N/Q→D/E)', s: 'Deamid.', d: 0.9848, c: 'chemical' },
+  { n: 'Disulfide bond (−2H)', s: 'S–S', ns: true, d: -2.0159, c: 'chemical' },
+  { n: 'Water loss', s: 'H₂O', d: -18.0153, c: 'chemical' },
+  { n: 'Ammonia loss / succinimide', s: 'NH₃', d: -17.0305, c: 'chemical' },
+  { n: 'Pyro-Glu from N-term Gln', s: 'pyroGlu', ns: true, d: -17.0305, c: 'chemical' },
+  { n: 'Pyro-Glu from N-term Glu', s: 'pyroGlu', ns: true, d: -18.0153, c: 'chemical' },
+  { n: 'Carbamylation (urea)', d: 43.0247, c: 'chemical' },
+  { n: 'Formylation', d: 28.0101, c: 'chemical' },
+  { n: 'Carbamidomethyl (IAA)', s: 'CAM', d: 57.0513, c: 'chemical' },
+  { n: 'N-ethylmaleimide', d: 125.1253, c: 'chemical' },
+  { n: 'β-mercaptoethanol adduct', d: 76.1176, c: 'chemical' },
+  { n: 'DTT adduct', d: 152.2349, c: 'chemical' },
+  { n: 'Nitration', d: 44.9976, c: 'chemical' },
+  // expression / processing (E. coli etc.)
+  { n: 'N-terminal Met removal', s: 'Met', d: -131.1926, c: 'expression' },
+  { n: 'Met removal + N-acetylation', s: 'Met +Ac', d: -89.1559, c: 'expression' },
+  { n: 'Gluconoylation (His-tag, E. coli)', s: 'Gluconoyl', d: 178.1400, c: 'expression' },
+  { n: 'Phosphogluconoylation (His-tag, E. coli)', s: 'P-gluconoyl', d: 258.1199, c: 'expression' },
+  { n: 'N-formyl-Met retained', d: 28.0101, c: 'expression' },
+  // biological PTMs
+  { n: 'Acetylation', s: 'Ac', d: 42.0367, c: 'ptm' },
+  { n: 'Methylation', s: 'Me', d: 14.0266, c: 'ptm' },
+  { n: 'Dimethylation', s: 'Me₂', d: 28.0532, c: 'ptm' },
+  { n: 'Trimethylation', s: 'Me₃', d: 42.0797, c: 'ptm' },
+  { n: 'Phosphorylation', s: 'Phospho', d: 79.9799, c: 'ptm' },
+  { n: 'Sulfation', d: 80.0632, c: 'ptm' },
+  { n: 'Hexose (glycation / Hex)', s: 'Hex', d: 162.1406, c: 'ptm' },
+  { n: 'HexNAc', d: 203.1925, c: 'ptm' },
+  { n: 'NeuAc (sialic acid)', d: 291.2546, c: 'ptm' },
+  { n: 'Cysteinylation', d: 119.1442, c: 'ptm' },
+  { n: 'Glutathionylation', d: 305.3076, c: 'ptm' },
+  { n: 'Myristoylation', d: 210.3556, c: 'ptm' },
+  { n: 'Palmitoylation', d: 238.4088, c: 'ptm' },
+  { n: 'Farnesylation', d: 204.3511, c: 'ptm' },
+  { n: 'Geranylgeranylation', d: 272.4681, c: 'ptm' },
+  { n: 'Lipoylation', d: 188.3027, c: 'ptm' },
+  { n: 'Biotinylation', d: 226.2954, c: 'ptm' },
+  { n: 'GlyGly (ubiquitin remnant)', s: 'GG', d: 114.1026, c: 'ptm' },
+  { n: 'ADP-ribosylation', d: 541.3005, c: 'ptm' },
+  { n: 'Citrullination', d: 0.9848, c: 'ptm' },
+  { n: 'C-terminal amidation', d: -0.9848, c: 'ptm' },
+  // metal ions bound (replacing protons for charge balance: M(n+) − n·H)
+  { n: 'Ni²⁺ (−2H)', s: 'Ni²⁺', d: 56.6775, c: 'metal' },
+  { n: 'Zn²⁺ (−2H)', s: 'Zn²⁺', d: 63.3641, c: 'metal' },
+  { n: 'Cu²⁺ (−2H)', s: 'Cu²⁺', d: 61.5301, c: 'metal' },
+  { n: 'Ca²⁺ (−2H)', s: 'Ca²⁺', d: 38.0621, c: 'metal' },
+  { n: 'Mg²⁺ (−2H)', s: 'Mg²⁺', d: 22.2891, c: 'metal' },
+  { n: 'Fe³⁺ (−3H)', s: 'Fe³⁺', d: 52.8212, c: 'metal' },
+  { n: 'Co²⁺ (−2H)', s: 'Co²⁺', d: 56.9173, c: 'metal' },
+  { n: 'Mn²⁺ (−2H)', s: 'Mn²⁺', d: 52.9221, c: 'metal' }
+];
+
+// Assign each peak's mass difference from a reference to single modifications, multiples (n× one mod)
+// and combinations of up to `depth` modifications. Candidates within `tol` Da, simplest first.
+function assignMods(peaks, refMass, mods, o) {
+  const tol = o.tol, depth = Math.max(1, Math.min(3, o.depth || 2)), maxMult = o.maxMult || 3, topN = o.topN || 3;
+  // build the candidate list once: multisets of mods with total count ≤ max(depth, multiples)
+  const cand = [];
+  const m = mods.length;
+  for (let i = 0; i < m; i++) for (let k = 1; k <= maxMult; k++) { cand.push({ ids: Array(k).fill(i), d: mods[i].d * k }); if (o.allowLoss) cand.push({ ids: Array(k).fill(i), d: -mods[i].d * k, loss: true }); }
+  if (depth >= 2) for (let i = 0; i < m; i++) for (let j = i + 1; j < m; j++) cand.push({ ids: [i, j], d: mods[i].d + mods[j].d });
+  if (depth >= 3) for (let i = 0; i < m; i++) for (let j = i + 1; j < m; j++) for (let k = j + 1; k < m; k++) cand.push({ ids: [i, j, k], d: mods[i].d + mods[j].d + mods[k].d });
+  const label = ids => { const cnt = new Map(); for (const i of ids) cnt.set(i, (cnt.get(i) || 0) + 1); return [...cnt].map(([i, c]) => (c > 1 ? c + '× ' : '') + mods[i].n).join(' + '); };
+  const shortLabel = (ids, sgn) => { const cnt = new Map(); for (const i of ids) cnt.set(i, (cnt.get(i) || 0) + 1); return [...cnt].map(([i, c]) => { const md = mods[i], bare = md.s || md.n.replace(/\s*\(.*$/, ''); const sign = md.d * sgn < 0 ? '−' : '+'; return (md.ns && sgn > 0 ? '' : sign) + (c > 1 ? c + '×' : '') + bare; }).join(' '); };
+  return peaks.map(q => {
+    const delta = q.avg - refMass;
+    if (Math.abs(delta) <= tol) return { delta, matches: [], isRef: true };
+    const hits = [];
+    for (const c of cand) { const err = delta - c.d; if (Math.abs(err) <= tol) hits.push({ n: c.ids.length + (c.loss ? 0.5 : 0), err, d: c.d, text: (c.loss ? '− (' + label(c.ids) + ') vs reference' : label(c.ids)), short: shortLabel(c.ids, c.loss ? -1 : 1) }); }
+    hits.sort((a, b) => a.n - b.n || Math.abs(a.err) - Math.abs(b.err));
+    const seen = new Set(), top = [];
+    for (const h of hits) { if (seen.has(h.text)) continue; seen.add(h.text); top.push(h); if (top.length >= topN) break; }
+    return { delta, matches: top, isRef: false };
+  });
+}
+function parseCustomMods(text) {
+  const out = [];
+  for (const line of String(text || '').split(/\r?\n/)) {
+    const t = line.trim(); if (!t || t.startsWith('#')) continue;
+    const mm = t.match(/^(.*?)[,;\t ]+([+-]?\d+(?:\.\d+)?)\s*$/);
+    if (mm && mm[1].trim()) out.push({ n: mm[1].trim(), d: +mm[2], c: 'custom' });
+  }
+  return out;
+}
+if (typeof module !== 'undefined') Object.assign(module.exports, { MODS, assignMods, parseCustomMods });
+
+// ===== Thermo .raw reader (JavaScript port of the parts of OpenTFRaw needed for profile MS1) =====
+// Supports format versions 64 and 66 (Q Exactive, Exploris, Fusion/Lumos/Eclipse/Ascend era).
+// Random access through Blob.slice(), so multi-GB files are never loaded whole.
+// Frequency-to-m/z conversion uses the per-scan "Conversion Parameter A-E" trailer values:
+//   m/z = A + B/f^2 + C/f^4 + D/f^6 + E/f^8  (+ per-chunk correction stored in the profile packet)
+
+class RawBytes {
+  constructor(dv, base) { this.dv = dv; this.base = base; this.p = 0; }
+  need(n) { if (this.p + n > this.dv.byteLength) throw new RangeError('EOF@' + (this.base + this.p)); }
+  u8() { this.need(1); return this.dv.getUint8(this.p++); }
+  i8() { this.need(1); return this.dv.getInt8(this.p++); }
+  u16() { this.need(2); const v = this.dv.getUint16(this.p, true); this.p += 2; return v; }
+  i16() { this.need(2); const v = this.dv.getInt16(this.p, true); this.p += 2; return v; }
+  u32() { this.need(4); const v = this.dv.getUint32(this.p, true); this.p += 4; return v; }
+  i32() { this.need(4); const v = this.dv.getInt32(this.p, true); this.p += 4; return v; }
+  u64() { this.need(8); const lo = this.dv.getUint32(this.p, true), hi = this.dv.getUint32(this.p + 4, true); this.p += 8; return hi * 4294967296 + lo; }
+  f32() { this.need(4); const v = this.dv.getFloat32(this.p, true); this.p += 4; return v; }
+  f64() { this.need(8); const v = this.dv.getFloat64(this.p, true); this.p += 8; return v; }
+  skip(n) { this.need(n); this.p += n; }
+  utf16(nbytes) { this.need(nbytes); let s = ''; for (let i = 0; i < nbytes; i += 2) { const c = this.dv.getUint16(this.p + i, true); if (!c) break; s += String.fromCharCode(c); } this.p += nbytes; return s; }
+  pascal() { const n = this.u32(); if (n > 1e6) throw new Error('Implausible string length ' + n + ' at ' + (this.base + this.p - 4)); return n ? this.utf16(n * 2) : ''; }
+}
+
+async function blobBytes(blob, off, len) {
+  len = Math.max(0, Math.min(len, blob.size - off));
+  const ab = await blob.slice(off, off + len).arrayBuffer();
+  return new RawBytes(new DataView(ab), off);
+}
+
+const GT_SIZE = { 0: 0, 1: 1, 2: 1, 3: 1, 4: 1, 5: 1, 6: 2, 7: 2, 8: 4, 9: 4, 10: 4, 11: 8 };
+
+function tryGDH(b) { // GenericDataHeader::try_read
+  const start = b.p;
+  try {
+    const n = b.u32(); if (n < 2 || n > 500) { b.p = start; return null; }
+    const fields = [];
+    for (let i = 0; i < n; i++) {
+      const t = b.u32(); if (t > 13) { b.p = start; return null; }
+      const len = b.u32();
+      const cc = b.dv.getUint32(b.p, true); if (cc > 200) { b.p = start; return null; }
+      const label = b.pascal();
+      fields.push({ t, len, label });
+    }
+    const named = fields.filter(f => f.label).length;
+    const size = fields.reduce((a, f) => a + (f.t === 12 ? f.len : f.t === 13 ? f.len * 2 : GT_SIZE[f.t]), 0);
+    if (named < 2 || size <= 0) { b.p = start; return null; }
+    return { fields, size };
+  } catch (e) { b.p = start; if (e instanceof RangeError) return null; throw e; }
+}
+
+function readRecord(b, hdr) {
+  const o = {};
+  for (const f of hdr.fields) {
+    let v;
+    switch (f.t) {
+      case 0: v = null; break;
+      case 1: v = b.i8(); break;
+      case 2: case 3: case 4: v = b.u8() !== 0; break;
+      case 5: v = b.u8(); break;
+      case 6: v = b.i16(); break;
+      case 7: v = b.u16(); break;
+      case 8: v = b.i32(); break;
+      case 9: v = b.u32(); break;
+      case 10: v = b.f32(); break;
+      case 11: v = b.f64(); break;
+      case 12: { let s = ''; for (let i = 0; i < f.len; i++) { const c = b.u8(); if (c && s.length === i) s += String.fromCharCode(c); } v = s; break; }
+      case 13: v = b.utf16(f.len * 2); break;
+    }
+    if (f.label) o[f.label.replace(/:\s*$/, '').trim()] = v;
+  }
+  return o;
+}
+
+async function openRaw(blob, onStep) {
+  const step = t => onStep && onStep(t);
+  step('Reading file header');
+  let b = await blobBytes(blob, 0, 4 * 1024 * 1024);
+  if (b.u16() !== 0xa101) throw new Error('Not a Thermo .raw file (bad magic number).');
+  if (b.utf16(18) !== 'Finnigan') throw new Error('Not a Thermo .raw file (missing "Finnigan" signature).');
+  b.skip(16);
+  const version = b.u32();
+  if (version !== 64 && version !== 66) throw new Error('RAW format version ' + version + ' is not supported here (only 64 and 66: Q Exactive, Exploris and Tribrid-era instruments).');
+  b.skip(112 * 2 + 4 + 60);
+  b.utf16(1028);
+  // SeqRow
+  b.skip(12); b.utf16(12); b.skip(40);
+  for (let i = 0; i < 14; i++) b.pascal();
+  b.pascal(); b.pascal(); b.u32();
+  for (let i = 0; i < 15; i++) b.pascal();
+  // ASInfo
+  b.skip(24); b.pascal();
+  // RawFileInfo preamble (v64+)
+  const rfi = b.p;
+  b.skip(4); const year = b.u16(), month = b.u16(); b.u16(); const day = b.u16(), hour = b.u16(), minute = b.u16();
+  b.p = rfi + 28; const controllerCount = b.u32();
+  b.p = rfi + 808; const dataAddr = b.u64(); b.skip(8);
+  const rhAddrs = []; for (let i = 0; i < Math.max(2, controllerCount); i++) { rhAddrs.push(b.u64()); b.skip(8); }
+
+  step('Reading run header');
+  let rh = null;
+  for (const a of rhAddrs) {
+    if (!a || a >= blob.size) continue;
+    const r = await blobBytes(blob, a, 7600);
+    const h = { firstScan: (r.p = 8, r.u32()), lastScan: r.u32(), instLogLen: r.u32(), errLogLen: r.u32() };
+    r.p = 592; h.fileName = r.utf16(520);
+    r.p = 7376; h.ntrailer = r.u32(); h.nparams = r.u32(); h.nsegs = r.u32();
+    r.p = 7408; h.scanIndexAddr = r.u64(); h.dataAddr = r.u64(); h.instLogAddr = r.u64(); h.errorLogAddr = r.u64(); h.unkAddr = r.u64(); h.scanTrailerAddr = r.u64(); h.scanParamsAddr = r.u64();
+    if (h.ntrailer > 0 || h.dataAddr === dataAddr) { rh = h; break; }
+    if (!rh) rh = h;
+  }
+  if (!rh) throw new Error('No mass-spectrometer run header found.');
+  const nScans = rh.lastScan >= rh.firstScan ? rh.lastScan - rh.firstScan + 1 : 0;
+  if (!nScans) throw new Error('The file contains no scans.');
+
+  step('Reading scan index (' + nScans + ' scans)');
+  const esz = version >= 66 ? 88 : 80;
+  const si = await blobBytes(blob, rh.scanIndexAddr, nScans * esz);
+  const index = [];
+  for (let i = 0; i < nScans; i++) {
+    si.p = i * esz; si.skip(4); si.u32(); const ev = si.u16(), seg = si.u16(); si.skip(8);
+    const dataSize = si.u32(), rt = si.f64(), tic = si.f64(), bpi = si.f64(), bpmz = si.f64(), low = si.f64(), high = si.f64(), offset = si.u64();
+    index.push({ scan: rh.firstScan + i, event: ev, segment: seg, dataSize, rt, tic, bpi, bpmz, low, high, offset });
+  }
+
+  step('Reading scan parameter schema');
+  // error log: position just after it is where the trailer-extra schema search starts
+  let afterErr = rh.errorLogAddr;
+  {
+    const e = await blobBytes(blob, rh.errorLogAddr, Math.min(4 * 1024 * 1024, blob.size - rh.errorLogAddr));
+    if (rh.errLogLen > 0) { e.u32(); for (let i = 0; i < rh.errLogLen; i++) { e.f32(); e.pascal(); } }
+    afterErr = rh.errorLogAddr + e.p;
+  }
+  const tail = blob.size - rh.scanParamsAddr, per = Math.floor(tail / nScans);
+  const want = per >= 4 ? per : null;
+  const dist = Math.max(0, rh.scanTrailerAddr - afterErr);
+  const sb = await blobBytes(blob, afterErr, Math.min(dist, 4 * 1024 * 1024));
+  let gdh = null;
+  for (let pass = 0; pass < 2 && !gdh; pass++) {
+    for (let off = 0; off + 4 <= sb.dv.byteLength; off += 2) {
+      const n = sb.dv.getUint32(off, true); if (n < 2 || n > 500) continue;
+      sb.p = off; const h = tryGDH(sb);
+      if (h && (pass === 1 || !want || h.size === want)) { gdh = h; break; }
+    }
+    if (!want) break;
+  }
+  const paramCache = new Map();
+  async function params(scan) {
+    if (!gdh) return null;
+    if (paramCache.has(scan)) return paramCache.get(scan);
+    const i = scan - rh.firstScan;
+    const r = await blobBytes(blob, rh.scanParamsAddr + i * gdh.size, gdh.size);
+    const rec = readRecord(r, gdh); paramCache.set(scan, rec); return rec;
+  }
+  // bulk read of all trailer records (needed to classify scans)
+  async function allParams(onProg) {
+    if (!gdh) return [];
+    const out = [], CH = 2000;
+    for (let i0 = 0; i0 < nScans; i0 += CH) {
+      const n = Math.min(CH, nScans - i0);
+      const r = await blobBytes(blob, rh.scanParamsAddr + i0 * gdh.size, n * gdh.size);
+      for (let k = 0; k < n; k++) { r.p = k * gdh.size; const rec = readRecord(r, gdh); paramCache.set(rh.firstScan + i0 + k, rec); out.push(rec); }
+      onProg && onProg(i0 + n, nScans);
+    }
+    return out;
+  }
+
+  async function packet(scan) {
+    const e = index[scan - rh.firstScan]; if (!e) throw new Error('No scan ' + scan);
+    const r = await blobBytes(blob, dataAddr + e.offset, Math.max(e.dataSize, 64));
+    r.u32(); const profileSize = r.u32(), peakListSize = r.u32(), layout = r.u32(); r.skip(16); r.f32(); r.f32();
+    if (!profileSize) return { profile: null, layout };
+    const firstValue = r.f64(), stp = r.f64(), nChunks = r.u32(), nbins = r.u32();
+    const hasFudge = (layout & 0xff) !== 0;
+    const chunks = [];
+    for (let c = 0; c < nChunks; c++) {
+      const firstBin = r.u32(), n = r.u32(), fudge = hasFudge ? r.f32() : 0;
+      const sig = new Float32Array(n); for (let j = 0; j < n; j++) sig[j] = r.f32();
+      chunks.push({ firstBin, sig, fudge: Number.isFinite(fudge) ? fudge : 0 });
+    }
+    return { profile: { firstValue, step: stp, nbins, chunks }, layout };
+  }
+
+  function coefficients(p) {
+    if (!p) return null;
+    const g = k => { const v = p['Conversion Parameter ' + k]; return typeof v === 'number' ? v : 0; };
+    const c = { A: g('A'), B: g('B'), C: g('C'), D: g('D'), E: g('E') };
+    return c.B ? c : null;
+  }
+  // profile of one scan as chunks of (m/z, intensity)
+  async function profile(scan) {
+    const [pk, p] = await Promise.all([packet(scan), params(scan)]);
+    if (!pk.profile) return null;
+    const pr = pk.profile, co = coefficients(p);
+    const freqAxis = co !== null;
+    return pr.chunks.map(ch => {
+      const n = ch.sig.length, mz = new Float64Array(n);
+      for (let j = 0; j < n; j++) {
+        const f = pr.firstValue + (ch.firstBin + j) * pr.step;
+        if (freqAxis) { const f2 = f * f; mz[j] = co.A + co.B / f2 + co.C / (f2 * f2) + co.D / (f2 * f2 * f2) + co.E / (f2 * f2 * f2 * f2) + ch.fudge; }
+        else mz[j] = f + ch.fudge;
+      }
+      return { mz, y: ch.sig, firstBin: ch.firstBin };
+    });
+  }
+
+  return { version, nScans, firstScan: rh.firstScan, lastScan: rh.lastScan, index, schema: gdh, params, allParams, packet, profile, coefficients, acquired: year ? `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')} ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}` : '', fileName: rh.fileName };
+}
+
+// Average the profile spectra of the given scans.
+// Each scan is converted with its own calibration, then interpolated (within its own chunks only)
+// onto a common grid made of the union of all scans' m/z points, and the mean is taken.
+async function averageScans(raw, scans, onProg) {
+  const parts = []; let total = 0;
+  for (let i = 0; i < scans.length; i++) {
+    const ch = await raw.profile(scans[i]);
+    if (ch) for (const c of ch) if (c.mz.length) { parts.push(c); total += c.mz.length; }
+    onProg && onProg(i + 1, scans.length);
+  }
+  if (!parts.length) throw new Error('None of the selected scans holds profile data.');
+  const all = new Float64Array(total); let q = 0;
+  for (const c of parts) { all.set(c.mz, q); q += c.mz.length; }
+  all.sort();
+  const g = []; let last = -1;
+  for (let i = 0; i < all.length; i++) { const v = Math.round(all[i] * 1e6) / 1e6; if (v !== last) { g.push(v); last = v; } }
+  const grid = Float64Array.from(g), acc = new Float64Array(grid.length);
+  for (const c of parts) {
+    let m = c.mz, y = c.y;
+    if (m.length > 1 && m[0] > m[m.length - 1]) { m = Float64Array.from(m).reverse(); y = Float32Array.from(y).reverse(); }
+    const n = m.length;
+    if (n === 1) { const k = lbF(grid, m[0]); if (k < grid.length) acc[k] += y[0]; continue; }
+    let k = lbF(grid, m[0]); let j = 0;
+    for (; k < grid.length && grid[k] <= m[n - 1]; k++) {
+      const x = grid[k];
+      while (j + 1 < n - 1 && m[j + 1] < x) j++;
+      const t = (x - m[j]) / (m[j + 1] - m[j]);
+      acc[k] += y[j] + Math.max(0, Math.min(1, t)) * (y[j + 1] - y[j]);
+    }
+  }
+  for (let i = 0; i < acc.length; i++) acc[i] /= scans.length;
+  return { mz: grid, y: acc };
+}
+function lbF(a, v) { let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] < v) lo = m + 1; else hi = m; } return lo; }
+
+if (typeof module !== 'undefined') module.exports = { openRaw, averageScans };
+
+// ===== Sequence → expected species → peak annotation =====
+// Average masses, consistent with ProMass2's residue table (RES; H2O 18.015).
+const H2O_AVG = 18.015, SS_AVG = 2.016, ACETYL_AVG = 42.037, MET_RES = 131.193;
+const PROTEASES = {
+  none: null,
+  TEV: { site: 'ENLYFQ', cut: 6, label: 'TEV (ENLYFQ↓G/S)' },
+  HRV3C: { site: 'LEVLFQ', cut: 6, label: 'HRV 3C / PreScission (LEVLFQ↓GP)' },
+  thrombin: { site: 'LVPRGS', cut: 4, label: 'Thrombin (LVPR↓GS)' },
+  FXa: { site: 'IEGR', cut: 4, label: 'Factor Xa (IEGR↓)' },
+  EK: { site: 'DDDDK', cut: 5, label: 'Enterokinase (DDDDK↓)' }
+};
+const METAP_SMALL = new Set(['G', 'A', 'S', 'T', 'C', 'P', 'V']); // E. coli MetAP removes Met when residue 2 is small
+
+function cleanSeq(raw) { return String(raw || '').toUpperCase().replace(/[^A-Z]/g, ''); }
+function checkSeq(seq) { for (let i = 0; i < seq.length; i++) { const a = seq[i]; if (a !== 'X' && !(a in RES)) return { pos: i + 1, a }; } return null; }
+
+// opt: { ncaa: [{name, mw}] one per X site (free amino-acid MW), mis: ['Q',...], trunc: bool,
+//        met: 'auto'|'keep'|'remove'|'removeAc', ss: 'reduced'|'oxidised'|'either', protease: key }
+function buildSpecies(seq, opt) {
+  const sites = []; for (let i = 0; i < seq.length; i++) if (seq[i] === 'X') sites.push(i);
+  if (sites.length && (!opt.ncaa || opt.ncaa.length < sites.length || opt.ncaa.some(n => !n || !(n.mw > 0)))) throw new Error('Choose an ncAA for every X in the sequence.');
+  const many = sites.length > 3;
+  const stateList = sites.map((_, k) => {
+    const st = [{ k: 'ncaa' }];
+    if (!many) for (const a of opt.mis || []) st.push({ k: 'mis', a });
+    if (opt.trunc) st.push({ k: 'trunc' });
+    return st;
+  });
+  const out = [];
+  const pr = PROTEASES[opt.protease] || null;
+  function emit(assign) {
+    // build chain as array of {m, c} (mass, letter)
+    let chain = [], label = [], short = [], dev = 0, truncAt = -1;
+    for (let i = 0; i < seq.length; i++) {
+      const si = sites.indexOf(i);
+      if (si >= 0) {
+        const a = assign[si];
+        if (a.k === 'trunc') { truncAt = si; label.push(`truncated at X${si + 1} (residues 1–${i})`); short.push(`trunc@X${si + 1}`); dev += 1; break; }
+        if (a.k === 'mis') { chain.push({ m: RES[a.a], c: a.a }); label.push(`${a.a} at X${si + 1}`); short.push(`${a.a}@X${si + 1}`); dev += 1; continue; }
+        chain.push({ m: opt.ncaa[si].mw - H2O_AVG, c: 'X' }); continue;
+      }
+      chain.push({ m: RES[seq[i]], c: seq[i] });
+    }
+    if (!chain.length) return;
+    const variantsCleave = [{ ch: chain, lab: null, sh: null, d: 0, ntermNative: true }];
+    if (pr) {
+      const str = chain.map(r => r.c).join('');
+      const pos = str.indexOf(pr.site);
+      if (pos >= 0) {
+        const cut = pos + pr.cut, A = chain.slice(0, cut), B = chain.slice(cut);
+        const strA = str.slice(0, cut), strB = str.slice(cut);
+        const tagA = /HHHHHH/.test(strA), tagB = /HHHHHH/.test(strB);
+        const prodIsB = tagA || !tagB; // product = fragment without the His-tag (default: C-terminal fragment)
+        const prod = prodIsB ? B : A;
+        if (prod.length) {
+          variantsCleave[0].lab = 'uncleaved'; variantsCleave[0].sh = 'uncleaved'; variantsCleave[0].d = 1;
+          variantsCleave.push({ ch: prod, lab: 'cleaved', sh: null, d: 0, ntermNative: !prodIsB });
+        }
+      }
+    }
+    for (const vc of variantsCleave) {
+      const ch = vc.ch, str = ch.map(r => r.c).join('');
+      let sum = H2O_AVG; for (const r of ch) sum += r.m;
+      const mets = [];
+      if (vc.ntermNative && str[0] === 'M') {
+        const expRemove = opt.met === 'auto' ? METAP_SMALL.has(str[1]) : (opt.met === 'remove' || opt.met === 'removeAc');
+        const expAc = opt.met === 'removeAc';
+        mets.push({ d: 0, lab: null, sh: null, dev: expRemove ? 1 : 0 });
+        mets.push({ d: -MET_RES, lab: '−Met', sh: '−Met', dev: expRemove && !expAc ? 0 : 1 });
+        mets.push({ d: -MET_RES + ACETYL_AVG, lab: '−Met +Ac', sh: '−Met +Ac', dev: expAc ? 0 : 1 });
+      } else mets.push({ d: 0, lab: null, sh: null, dev: 0 });
+      let cys = 0; for (const c of str) if (c === 'C') cys++;
+      const maxSS = Math.floor(cys / 2);
+      for (const mt of mets) for (let ss = 0; ss <= maxSS; ss++) {
+        const ssDev = opt.ss === 'either' ? 0 : opt.ss === 'oxidised' ? (ss === maxSS ? 0 : 1) : (ss === 0 ? 0 : 1);
+        const parts = [...label]; const sp = [...short];
+        if (vc.lab) parts.unshift(vc.lab); if (vc.sh) sp.unshift(vc.sh);
+        if (mt.lab) parts.push(mt.lab); if (mt.sh) sp.push(mt.sh);
+        if (maxSS) { parts.push(ss + ' S–S'); if (ss !== (opt.ss === 'oxidised' ? maxSS : 0) || opt.ss === 'either') sp.push(ss + ' S–S'); }
+        out.push({ mass: sum + mt.d - ss * SS_AVG, label: parts.length ? parts.join(', ') : 'full-length', short: sp.join(' '), prior: dev + vc.d + mt.dev + ssDev, len: str.length, seq: str });
+      }
+    }
+  }
+  (function rec(k, acc) {
+    if (k === sites.length) { emit(acc); return; }
+    for (const s of stateList[k]) { acc.push(s); if (s.k === 'trunc') { emit(acc.concat(stateList.slice(k + 1).map(() => ({ k: 'ncaa' })))); acc.pop(); continue; } rec(k + 1, acc); acc.pop(); }
+  })(0, []);
+  // de-duplicate identical masses+labels, sort: prior, then mass
+  const seen = new Set(), res = [];
+  for (const s of out.sort((a, b) => a.prior - b.prior || b.mass - a.mass)) { const key = s.label + '|' + s.mass.toFixed(3); if (seen.has(key)) continue; seen.add(key); res.push(s); }
+  if (res.length) res[0].main = true;
+  return { species: res, sites: sites.map(i => i + 1), limited: many };
+}
+
+// Modification candidates (sorted by mass shift) for combination with species.
+function modCandidates(mods, o) {
+  const depth = Math.max(0, Math.min(3, o.depth ?? 2)), maxMult = o.maxMult || 3, m = mods.length, cand = [];
+  const lab = ids => { const cnt = new Map(); for (const i of ids) cnt.set(i, (cnt.get(i) || 0) + 1); return [...cnt].map(([i, c]) => (c > 1 ? c + '× ' : '') + mods[i].n).join(' + '); };
+  const sh = ids => { const cnt = new Map(); for (const i of ids) cnt.set(i, (cnt.get(i) || 0) + 1); return [...cnt].map(([i, c]) => { const md = mods[i], bare = md.s || md.n.replace(/\s*\(.*$/, ''); return (md.ns ? '' : (md.d < 0 ? '−' : '+')) + (c > 1 ? c + '×' : '') + bare; }).join(' '); };
+  if (depth >= 1) for (let i = 0; i < m; i++) for (let k = 1; k <= maxMult; k++) cand.push({ ids: Array(k).fill(i), d: mods[i].d * k });
+  if (depth >= 2) for (let i = 0; i < m; i++) for (let j = i + 1; j < m; j++) cand.push({ ids: [i, j], d: mods[i].d + mods[j].d });
+  if (depth >= 3) for (let i = 0; i < m; i++) for (let j = i + 1; j < m; j++) for (let k = j + 1; k < m; k++) cand.push({ ids: [i, j, k], d: mods[i].d + mods[j].d + mods[k].d });
+  for (const c of cand) { c.n = c.ids.length; c.text = lab(c.ids); c.short = sh(c.ids); }
+  cand.sort((a, b) => a.d - b.d);
+  return cand;
+}
+
+// For each peak: species alone, or species + modification(s), within tol. Ranked by
+// number of modifications, then species prior (deviations from the expected product), then |error|.
+function annotateWithSpecies(peaks, species, mods, o) {
+  const tol = o.tol, topN = o.topN || 3, cand = modCandidates(mods, o), ds = Float64Array.from(cand, c => c.d);
+  const lbD = v => { let lo = 0, hi = ds.length; while (lo < hi) { const mm = (lo + hi) >> 1; if (ds[mm] < v) lo = mm + 1; else hi = mm; } return lo; };
+  return peaks.map(q => {
+    const hits = [];
+    for (const sp of species) {
+      const need = q.avg - sp.mass;
+      if (Math.abs(need) <= tol) hits.push({ n: 0, prior: sp.prior, err: need, sp, text: sp.label, short: sp.short || (sp.main ? 'expected' : sp.label) });
+      for (let i = lbD(need - tol); i < ds.length && ds[i] <= need + tol; i++) {
+        const c = cand[i];
+        hits.push({ n: c.n, prior: sp.prior, err: need - c.d, sp, text: sp.label + ' + ' + c.text, short: ((sp.short ? sp.short + ' ' : '') + c.short).trim() });
+      }
+    }
+    hits.sort((a, b) => a.n - b.n || a.prior - b.prior || Math.abs(a.err) - Math.abs(b.err));
+    const seen = new Set(), top = [];
+    for (const h of hits) { if (seen.has(h.text)) continue; seen.add(h.text); top.push(h); if (top.length >= topN) break; }
+    return { matches: top };
+  });
+}
+
+if (typeof module !== 'undefined') module.exports = { buildSpecies, modCandidates, annotateWithSpecies, cleanSeq, checkSeq, PROTEASES };
+
+</script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = (v, d) => Number.isFinite(v) ? v.toLocaleString('en-US', {minimumFractionDigits: d, maximumFractionDigits: d}) : '–';
+const st = { raw: null, name: '', disp: null, native: 0, res: null, peaks: [], sel: -1, pre: null, params: null, stop: false, running: false };
+let downloads = null;
+
+// ---------- palette ----------
+const probe = document.createElement('i'); probe.style.display = 'none'; document.body.appendChild(probe);
+function pal(light) {
+  if (light) return { bg:'#ffffff', ink:'#0b0b10', mut:'#5b6168', line:'#d5d9dc', acc:'#00a862', acc2:'#e0f5ea', warn:'#b45309', font:'Arial, Helvetica, sans-serif' };
+  const g = n => { probe.style.color = 'var(' + n + ')'; return getComputedStyle(probe).color; };
+  return { bg:g('--bg'), ink:g('--ink'), mut:g('--mut'), line:g('--line'), acc:g('--acc'), acc2:g('--mist'), warn:g('--warn'), font:'Inter, system-ui, sans-serif' };
+}
+
+// ---------- ticks ----------
+function niceTicks(a, b, n) {
+  const span = b - a; if (!(span > 0)) return [a];
+  const raw = span / n, p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p;
+  const step = (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * p;
+  const out = []; for (let v = Math.ceil(a / step) * step; v <= b + 1e-9 * span; v += step) out.push(+v.toFixed(10));
+  return { ticks: out, step };
+}
+const plainTick = (v, step) => { const d = Math.max(0, -Math.floor(Math.log10(step) + 1e-9)); return v.toFixed(d); };
+const tickLabel = (v, step) => { const d = Math.max(0, -Math.floor(Math.log10(step) + 1e-9)); return v.toLocaleString('en-US', {minimumFractionDigits: d, maximumFractionDigits: d}); };
+
+// ---------- generic zoomable line plot ----------
+class Plot {
+  constructor(svg, o) {
+    this.svg = svg; this.o = o; this.d = null; this.x0 = 0; this.x1 = 1; this.ymul = 1; this.m = {l:56, r:14, t:26, b:42};
+    this.bind();
+    new ResizeObserver(() => this.render()).observe(svg);
+  }
+  set(d, keepZoom) {
+    this.d = d;
+    if (!d) { this.render(); return; }
+    if (!keepZoom || !(this.x1 > this.x0)) { this.x0 = d.xmin; this.x1 = d.xmax; this.ymul = 1; }
+    this.x0 = Math.max(d.xmin, Math.min(this.x0, d.xmax)); this.x1 = Math.min(d.xmax, Math.max(this.x1, d.xmin));
+    if (!(this.x1 > this.x0)) { this.x0 = d.xmin; this.x1 = d.xmax; }
+    this.render();
+  }
+  reset() { if (!this.d) return; this.x0 = this.d.xmin; this.x1 = this.d.xmax; this.ymul = 1; this.changed(); }
+  zoom(f, cx) {
+    if (!this.d) return;
+    cx = cx ?? (this.x0 + this.x1) / 2;
+    let a = cx - (cx - this.x0) * f, b = cx + (this.x1 - cx) * f;
+    const full = this.d.xmax - this.d.xmin, minSpan = full * 1e-5;
+    if (b - a < minSpan) { a = cx - minSpan / 2; b = cx + minSpan / 2; }
+    if (b - a > full) { a = this.d.xmin; b = this.d.xmax; }
+    if (a < this.d.xmin) { b += this.d.xmin - a; a = this.d.xmin; }
+    if (b > this.d.xmax) { a -= b - this.d.xmax; b = this.d.xmax; }
+    this.x0 = Math.max(this.d.xmin, a); this.x1 = Math.min(this.d.xmax, b); this.changed();
+  }
+  setRange(a, b) { if (!this.d) return; this.x0 = Math.max(this.d.xmin, Math.min(a, b)); this.x1 = Math.min(this.d.xmax, Math.max(a, b)); this.changed(); }
+  changed() { this.render(); this.o.onZoom && this.o.onZoom(this.x0, this.x1); }
+  dims() { const w = this.svg.clientWidth || 600, h = this.svg.clientHeight || 330; return { w, h, pw: w - this.m.l - this.m.r, ph: h - this.m.t - this.m.b }; }
+  px(x, pw) { return this.m.l + (x - this.x0) / (this.x1 - this.x0) * pw; }
+  ix(px, pw) { return this.x0 + (px - this.m.l) / pw * (this.x1 - this.x0); }
+  visMax() {
+    let mx = 0;
+    for (const s of this.d.series) {
+      if (s.noScale) continue;
+      const a = lb(s.x, this.x0), b = lb(s.x, this.x1);
+      for (let i = Math.max(0, a - 1); i <= Math.min(s.x.length - 1, b); i++) if (s.y[i] > mx) mx = s.y[i];
+    }
+    return (mx > 0 ? mx : 1) * 1.1 / this.ymul;
+  }
+  build(w, h, P, forExport) {
+    if (this.o.journal && this.o.journal() && this.d) return this.buildJ(w, h, P, forExport);
+    if (!forExport) this.m = { l: 56, r: 14, t: 26, b: 42 };
+    const m = forExport ? { l: 56, r: 14, t: 26, b: 42 } : this.m, pw = w - m.l - m.r, ph = h - m.t - m.b, d = this.d;
+    if (!d) return `<text x="${w / 2}" y="${h / 2}" text-anchor="middle" fill="${P.mut}" font-family="${P.font}" font-size="14">${esc(this.o.empty || 'No data')}</text>`;
+    const ymax = this.visMax(), Y = v => m.t + ph - Math.min(1.02, v / ymax) * ph;
+    let s = forExport ? `<rect width="${w}" height="${h}" fill="${P.bg}"/>` : '';
+    const xt = niceTicks(this.x0, this.x1, Math.max(3, Math.floor(pw / 90))), yt = niceTicks(0, ymax, 5);
+    s += `<g font-family="${P.font}" font-size="11" fill="${P.mut}">`;
+    for (const v of yt.ticks) { const y = Y(v); s += `<line x1="${m.l}" x2="${m.l + pw}" y1="${y}" y2="${y}" stroke="${P.line}" stroke-width="0.6"/><text x="${m.l - 6}" y="${y + 3.5}" text-anchor="end">${tickLabel(v, yt.step)}</text>`; }
+    for (const v of xt.ticks) { const x = this.px(v, pw); s += `<line x1="${x}" x2="${x}" y1="${m.t + ph}" y2="${m.t + ph + 4}" stroke="${P.mut}"/><text x="${x}" y="${m.t + ph + 16}" text-anchor="middle">${tickLabel(v, xt.step)}</text>`; }
+    s += `<text x="${m.l + pw / 2}" y="${h - 6}" text-anchor="middle" font-size="12">${esc(d.xlabel)}</text>`;
+    s += `<text transform="translate(13 ${m.t + ph / 2}) rotate(-90)" text-anchor="middle" font-size="12">${esc(d.ylabel)}</text></g>`;
+    s += `<defs><clipPath id="c${this.o.id}"><rect x="${m.l}" y="${m.t - 20}" width="${pw}" height="${ph + 20}"/></clipPath></defs><g clip-path="url(#c${this.o.id})">`;
+    for (const r of d.regions || []) { const a = this.px(r.x0, pw), b = this.px(r.x1, pw); s += `<rect x="${a}" y="${m.t}" width="${Math.max(1, b - a)}" height="${ph}" fill="${P[r.c] || P.acc2}" opacity="${r.op ?? 1}"/>`; }
+    for (const se of d.series) s += `<path d="${this.path(se, pw, Y)}" fill="none" stroke="${P[se.c]}" stroke-width="${se.w || 1}" stroke-linejoin="round" opacity="${se.op ?? 1}"/>`;
+    for (const mk of d.marks || []) {
+      if (mk.x < this.x0 || mk.x > this.x1) continue;
+      const x = this.px(mk.x, pw);
+      s += `<line x1="${x}" x2="${x}" y1="${m.t}" y2="${m.t + ph}" stroke="${P.acc}" stroke-width="0.8" stroke-dasharray="3 3"/><text x="${x}" y="${m.t - 5}" text-anchor="middle" font-family="${P.font}" font-size="10.5" fill="${P.acc}">${esc(mk.t)}</text>`;
+    }
+    // peak labels with simple collision avoidance
+    const placed = [];
+    for (const lb_ of (d.labels || []).slice().sort((a, b) => b.y - a.y)) {
+      if (lb_.x < this.x0 || lb_.x > this.x1) continue;
+      const x = this.px(lb_.x, pw), y = Math.max(m.t + 10, Y(lb_.y) - 6), wtxt = lb_.t.length * 6.4;
+      if (placed.some(p => Math.abs(p.x - x) < (p.w + wtxt) / 2 + 4 && Math.abs(p.y - y) < 13)) continue;
+      placed.push({ x, y, w: wtxt });
+      s += `<text x="${x}" y="${y}" text-anchor="middle" font-family="${P.font}" font-size="11.5" font-weight="${lb_.b ? 700 : 500}" fill="${lb_.b ? P.acc : P.ink}">${esc(lb_.t)}</text>`;
+    }
+    s += `</g><rect x="${m.l}" y="${m.t}" width="${pw}" height="${ph}" fill="none" stroke="${P.line}"/>`;
+    return s;
+  }
+  buildJ(w, h, P, ex) {
+    const d = this.d, s0 = d.series[0];
+    const fs = ex ? 20 : 13, fsT = ex ? 23 : 14, sw = ex ? 1.8 : 1.1, font = 'Arial, Helvetica, sans-serif';
+    const m = ex ? { l: 92, r: 34, t: 64, b: 84 } : { l: 62, r: 18, t: 36, b: 52 };
+    const keep = this.m; this.m = m;
+    const pw = w - m.l - m.r, ph = h - m.t - m.b, ink = ex ? '#000000' : P.ink;
+    let vm = 0; { const a = lb(s0.x, this.x0), b = lb(s0.x, this.x1); for (let i = Math.max(0, a - 1); i <= Math.min(s0.x.length - 1, b); i++) if (s0.y[i] > vm) vm = s0.y[i]; }
+    const k = vm > 0 ? 100 / vm : 1, Ym = 100 / this.ymul, base = m.t + ph;
+    const Y = v => base - Math.min(1.03, v * k / Ym) * ph;
+    let s = ex ? `<rect width="${w}" height="${h}" fill="#ffffff"/>` : '';
+    s += `<defs><clipPath id="j${this.o.id}${ex ? 'x' : ''}"><rect x="${m.l}" y="${m.t - 30}" width="${pw}" height="${ph + 30}"/></clipPath></defs>`;
+    s += `<g clip-path="url(#j${this.o.id}${ex ? 'x' : ''})">`;
+    if (!ex) for (const r of d.regions || []) { const a = this.px(r.x0, pw), b = this.px(r.x1, pw); s += `<rect x="${a}" y="${m.t}" width="${Math.max(1, b - a)}" height="${ph}" fill="${P.acc2}"/>`; }
+    for (const se of d.series.slice(1)) s += `<path d="${this.path(se, pw, Y)}" fill="none" stroke="${ex ? '#00a862' : P.acc}" stroke-width="${ex ? 1.4 : 1}" opacity="0.85"/>`;
+    const p0 = this.path(s0, pw, Y);
+    if (p0) s += `<path d="${p0}L${(m.l + pw).toFixed(1)} ${base}L${m.l} ${base}Z" fill="${ink}" stroke="${ink}" stroke-width="${ex ? 0.8 : 0.6}" stroke-linejoin="round"/>`;
+    if (!ex) for (const mk of d.marks || []) { if (mk.x < this.x0 || mk.x > this.x1) continue; const x = this.px(mk.x, pw); s += `<line x1="${x}" x2="${x}" y1="${m.t}" y2="${base}" stroke="${P.acc}" stroke-width="0.8" stroke-dasharray="3 3"/><text x="${x}" y="${m.t - 6}" text-anchor="middle" font-family="${font}" font-size="10.5" fill="${P.acc}">${esc(mk.t)}</text>`; }
+    const placed = [];
+    for (const L of (d.labels || []).slice().sort((a, b) => b.y - a.y)) {
+      if (L.x < this.x0 || L.x > this.x1) continue;
+      const x = this.px(L.x, pw), y = Math.max(fs * (L.sub ? 2.3 : 1.1), Y(L.y) - fs * 0.5), wt = L.t.length * fs * 0.56;
+      const hgt = L.sub ? fs * 2.2 : fs * 1.1;
+      if (placed.some(p => Math.abs(p.x - x) < (p.w + wt) / 2 + 6 && Math.abs(p.y - y) < Math.max(p.h, hgt))) continue;
+      placed.push({ x, y, w: Math.max(wt, L.sub ? L.sub.length * fs * 0.48 : 0), h: hgt });
+      if (L.sub) s += `<text x="${x}" y="${y - fs * 1.15}" text-anchor="middle" font-family="${font}" font-size="${(fs * 0.85).toFixed(1)}" fill="${ink}">${esc(L.sub)}</text>`;
+      s += `<text x="${x}" y="${y}" text-anchor="middle" font-family="${font}" font-size="${fs}" fill="${ink}">${esc(L.t)}</text>`;
+    }
+    s += `</g>`;
+    // axes: left + bottom only, outward ticks
+    s += `<g stroke="${ink}" stroke-width="${sw}" fill="none" stroke-linecap="square"><path d="M${m.l} ${m.t - 2}V${base}H${m.l + pw}"/>`;
+    const yt = niceTicks(0, Ym, 5), xt = niceTicks(this.x0, this.x1, Math.max(3, Math.floor(pw / (fs * 4.6))));
+    const mant = Math.round(xt.step / Math.pow(10, Math.floor(Math.log10(xt.step)))), minor = xt.step / (mant === 2 ? 4 : 5);
+    let lab = '';
+    for (const v of yt.ticks) { if (v <= 0) continue; const y = base - v / Ym * ph; s += `<path d="M${m.l - (ex ? 9 : 6)} ${y}H${m.l}"/>`; lab += `<text x="${m.l - (ex ? 14 : 9)}" y="${y + fs * 0.35}" text-anchor="end">${plainTick(v, yt.step)}</text>`; }
+    for (let v = Math.ceil(this.x0 / minor) * minor; v <= this.x1 + 1e-9; v += minor) { const x = this.px(v, pw); if (x < m.l - 0.5 || x > m.l + pw + 0.5) continue; s += `<path d="M${x} ${base}V${base + (ex ? 6 : 4)}"/>`; }
+    for (const v of xt.ticks) { const x = this.px(v, pw); if (x < m.l - 0.5 || x > m.l + pw + 0.5) continue; s += `<path d="M${x} ${base}V${base + (ex ? 11 : 7)}"/>`; lab += `<text x="${x}" y="${base + (ex ? 11 : 7) + fs * 1.1}" text-anchor="middle">${plainTick(v, xt.step)}</text>`; }
+    s += `</g><g font-family="${font}" font-size="${fs}" fill="${ink}">${lab}</g>`;
+    const jx = d.jx || d.xlabel;
+    s += `<text x="${m.l + pw / 2}" y="${h - (ex ? 14 : 8)}" text-anchor="middle" font-family="${font}" font-size="${fsT}" fill="${ink}">${jx === 'm/z' ? '<tspan font-style="italic">m/z</tspan>' : esc(jx)}</text>`;
+    s += `<text transform="translate(${ex ? 28 : 16} ${m.t + ph / 2}) rotate(-90)" text-anchor="middle" font-family="${font}" font-size="${fsT}" fill="${ink}">Relative abundance</text>`;
+    if (ex) this.m = keep;
+    return s;
+  }
+  path(se, pw, Y) {
+    const x = se.x, y = se.y, n = x.length; if (!n) return '';
+    const a = Math.max(0, lb(x, this.x0) - 1), b = Math.min(n - 1, lb(x, this.x1) + 1);
+    const cnt = b - a + 1, out = [];
+    if (cnt <= pw * 2.5) {
+      for (let i = a; i <= b; i++) out.push((i === a ? 'M' : 'L') + this.px(x[i], pw).toFixed(1) + ' ' + Y(y[i]).toFixed(1));
+    } else { // min/max per pixel column
+      let col = -1, mn = 0, mx = 0, first = true;
+      const flush = () => { if (col < 0) return; const X = (this.m.l + col).toFixed(1); out.push((first ? 'M' : 'L') + X + ' ' + Y(mn).toFixed(1)); out.push('L' + X + ' ' + Y(mx).toFixed(1)); first = false; };
+      for (let i = a; i <= b; i++) {
+        const c = Math.floor(this.px(x[i], pw) - this.m.l);
+        if (c !== col) { flush(); col = c; mn = mx = y[i]; } else { if (y[i] < mn) mn = y[i]; if (y[i] > mx) mx = y[i]; }
+      }
+      flush();
+    }
+    return out.join('');
+  }
+  render() {
+    const { w, h } = this.dims();
+    this.svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+    this.svg.innerHTML = this.build(w, h, pal(false), false) + `<rect id="sel${this.o.id}" x="0" y="${this.m.t}" width="0" height="${h - this.m.t - this.m.b}" fill="${pal(false).acc}" opacity="0.15"/><text id="ro${this.o.id}" x="${w - this.m.r - 4}" y="${this.m.t + 14}" text-anchor="end" font-size="11.5" font-family="Inter,sans-serif" fill="${pal(false).ink}"></text>`;
+  }
+  exportSVG(w = 1000, h = 420) {
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${this.build(w, h, pal(true), true)}</svg>`;
+  }
+  bind() {
+    const svg = this.svg; let drag = null;
+    const loc = e => { const r = svg.getBoundingClientRect(); return { x: (e.clientX - r.left) * (svg.viewBox.baseVal.width || r.width) / r.width }; };
+    svg.addEventListener('pointerdown', e => {
+      if (!this.d || e.button !== 0) return;
+      const p = loc(e), { pw } = this.dims();
+      if (p.x < this.m.l || p.x > this.m.l + pw) return;
+      drag = { sx: p.x, pan: this.o.select ? false : e.shiftKey, zoomBox: !this.o.select || e.shiftKey, x0: this.x0, x1: this.x1, id: e.pointerId, moved: false };
+      svg.setPointerCapture(e.pointerId);
+    });
+    svg.addEventListener('pointermove', e => {
+      if (!this.d) return;
+      const p = loc(e), { pw } = this.dims();
+      const ro = svg.querySelector('#ro' + this.o.id);
+      if (ro && p.x >= this.m.l && p.x <= this.m.l + pw) {
+        const xv = this.ix(p.x, pw), s0 = this.d.series[0], i = Math.min(s0.x.length - 1, lb(s0.x, xv));
+        ro.textContent = `${this.d.xname} ${xv.toFixed(this.d.xdec)}   ${s0.y[i] != null ? fmt(s0.y[i], 1) + '%' : ''}`;
+      }
+      if (!drag) return;
+      if (Math.abs(p.x - drag.sx) > 4) drag.moved = true;
+      if (drag.pan) {
+        const dx = (p.x - drag.sx) / pw * (drag.x1 - drag.x0);
+        let a = drag.x0 - dx, b = drag.x1 - dx;
+        if (a < this.d.xmin) { b += this.d.xmin - a; a = this.d.xmin; }
+        if (b > this.d.xmax) { a -= b - this.d.xmax; b = this.d.xmax; }
+        this.x0 = a; this.x1 = b; this.render();
+      } else {
+        const r = svg.querySelector('#sel' + this.o.id);
+        if (r) { const a = Math.max(this.m.l, Math.min(p.x, drag.sx)), b = Math.min(this.m.l + pw, Math.max(p.x, drag.sx)); r.setAttribute('x', a); r.setAttribute('width', b - a); }
+      }
+    });
+    const end = e => {
+      if (!drag) return;
+      const p = loc(e), { pw } = this.dims(), dr = drag; drag = null;
+      if (dr.pan) { this.changed(); return; }
+      if (dr.moved) {
+        const a = this.ix(Math.max(this.m.l, Math.min(p.x, dr.sx)), pw), b = this.ix(Math.min(this.m.l + pw, Math.max(p.x, dr.sx)), pw);
+        if (dr.zoomBox) this.setRange(a, b); else { const r = svg.querySelector('#sel' + this.o.id); if (r) r.setAttribute('width', 0); this.o.onSelect && this.o.onSelect(a, b); }
+      }
+      else { const r = svg.querySelector('#sel' + this.o.id); if (r) r.setAttribute('width', 0); this.o.onClick && this.o.onClick(this.ix(p.x, pw)); }
+    };
+    svg.addEventListener('pointerup', end);
+    svg.addEventListener('pointercancel', () => { drag = null; this.render(); });
+    svg.addEventListener('dblclick', () => this.reset());
+    svg.addEventListener('wheel', e => {
+      if (!this.d) return; e.preventDefault();
+      const p = loc(e), { pw } = this.dims();
+      this.zoom(e.deltaY > 0 ? 1.25 : 0.8, this.ix(p.x, pw));
+    }, { passive: false });
+    svg.addEventListener('pointerleave', () => { const ro = svg.querySelector('#ro' + this.o.id); if (ro) ro.textContent = ''; });
+  }
+}
+function lb(a, v) { let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] < v) lo = m + 1; else hi = m; } return lo; }
+
+// ---------- heatmap (charge x mass) ----------
+const mapState = { x0: 0, x1: 1 };
+function mapBuild(w, h, P, forExport) {
+  const r = st.res, m = { l: 56, r: 14, t: 12, b: 42 }, pw = w - m.l - m.r, ph = h - m.t - m.b;
+  if (!r) return `<text x="${w / 2}" y="${h / 2}" text-anchor="middle" fill="${P.mut}" font-family="${P.font}" font-size="14">Run a deconvolution to see the map</text>`;
+  const p = st.params, rows = r.Z;
+  const j0 = Math.max(0, Math.floor((mapState.x0 - p.massMin) / p.massStep)), j1 = Math.min(r.B - 1, Math.ceil((mapState.x1 - p.massMin) / p.massStep));
+  const cols = Math.max(2, Math.min(Math.round(pw), 1200, j1 - j0 + 1));
+  const grid = new Float64Array(cols * rows); let mx = 0;
+  for (let zi = 0; zi < rows; zi++) for (let j = j0; j <= j1; j++) {
+    const c = Math.min(cols - 1, Math.floor((j - j0) / (j1 - j0 + 1) * cols)), v = r.F[zi * r.B + j];
+    const k = (rows - 1 - zi) * cols + c; if (v > grid[k]) grid[k] = v; if (v > mx) mx = v;
+  }
+  const cv = document.createElement('canvas'); cv.width = cols; cv.height = rows;
+  const ctx = cv.getContext('2d'), img = ctx.createImageData(cols, rows);
+  const bg = forExport ? [255, 255, 255] : hexRGB(P.bg), fg = hexRGB(P.acc), dk = forExport ? [11, 11, 16] : hexRGB(P.ink);
+  for (let i = 0; i < grid.length; i++) {
+    const t = mx > 0 ? Math.sqrt(Math.max(0, grid[i] / mx - 0.003) / 0.997) : 0;
+    const c = t < 0.6 ? lerp(bg, fg, t / 0.6) : lerp(fg, dk, (t - 0.6) / 0.4 * 0.7);
+    img.data[i * 4] = c[0]; img.data[i * 4 + 1] = c[1]; img.data[i * 4 + 2] = c[2]; img.data[i * 4 + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  let s = forExport ? `<rect width="${w}" height="${h}" fill="${P.bg}"/>` : '';
+  const mA = p.massMin + (j0 - 0.5) * p.massStep, mB = p.massMin + (j1 + 0.5) * p.massStep, X = v => m.l + (v - mapState.x0) / (mapState.x1 - mapState.x0) * pw;
+  const ia = Math.max(m.l, X(mA)), ib = Math.min(m.l + pw, X(mB));
+  s += `<svg x="${m.l}" y="${m.t}" width="${pw}" height="${ph}" viewBox="${m.l} ${m.t} ${pw} ${ph}" preserveAspectRatio="none"><image href="${cv.toDataURL('image/png')}" x="${X(mA)}" y="${m.t}" width="${X(mB) - X(mA)}" height="${ph}" preserveAspectRatio="none"/></svg>`;
+  const xt = niceTicks(mapState.x0, mapState.x1, Math.max(3, Math.floor(pw / 90)));
+  const zt = niceTicks(p.zMin, p.zMax, 5);
+  s += `<g font-family="${P.font}" font-size="11" fill="${P.mut}">`;
+  for (const v of xt.ticks) { const x = m.l + (v - mapState.x0) / (mapState.x1 - mapState.x0) * pw; s += `<line x1="${x}" x2="${x}" y1="${m.t + ph}" y2="${m.t + ph + 4}" stroke="${P.mut}"/><text x="${x}" y="${m.t + ph + 16}" text-anchor="middle">${tickLabel(v, xt.step)}</text>`; }
+  for (const v of zt.ticks) { if (v < p.zMin || v > p.zMax) continue; const y = m.t + (p.zMax - v + 0.5) / rows * ph; s += `<text x="${m.l - 6}" y="${y + 3.5}" text-anchor="end">${v}</text>`; }
+  s += `<text x="${m.l + pw / 2}" y="${h - 6}" text-anchor="middle" font-size="12">Mass (Da)</text><text transform="translate(13 ${m.t + ph / 2}) rotate(-90)" text-anchor="middle" font-size="12">Charge</text></g>`;
+  s += `<rect x="${m.l}" y="${m.t}" width="${pw}" height="${ph}" fill="none" stroke="${P.line}"/>`;
+  return s;
+}
+function hexRGB(c) {
+  const ctx = hexRGB.c || (hexRGB.c = document.createElement('canvas').getContext('2d'));
+  ctx.fillStyle = '#000'; ctx.fillStyle = c; const v = ctx.fillStyle;
+  if (v[0] === '#') return [parseInt(v.slice(1, 3), 16), parseInt(v.slice(3, 5), 16), parseInt(v.slice(5, 7), 16)];
+  const m = v.match(/[\d.]+/g) || [0, 0, 0]; return [+m[0], +m[1], +m[2]];
+}
+function lerp(a, b, t) { t = Math.max(0, Math.min(1, t)); return [0, 1, 2].map(i => Math.round(a[i] + (b[i] - a[i]) * t)); }
+const mapSvg = $('mapPlot');
+function renderMap() { const w = mapSvg.clientWidth || 600, h = mapSvg.clientHeight || 260; mapSvg.setAttribute('viewBox', `0 0 ${w} ${h}`); mapSvg.innerHTML = mapBuild(w, h, pal(false), false); }
+const mapRO = new ResizeObserver(renderMap); mapRO.observe(mapSvg);
+
+// ---------- plots ----------
+const isJournal = () => $('figStyle').value === 'journal';
+const mzP = new Plot($('mzPlot'), { id: 'mz', empty: 'Load a spectrum', journal: isJournal });
+const ticP = new Plot($('ticPlot'), { id: 'tic', empty: 'Load a .raw file', select: true, onSelect: (a, b) => { $('rt0').value = a.toFixed(2); $('rt1').value = b.toFixed(2); rtUpdate(); } });
+const massP = new Plot($('massPlot'), { id: 'ms', empty: 'Run a deconvolution', journal: isJournal, onZoom: (a, b) => { mapState.x0 = a; mapState.x1 = b; renderMap(); }, onClick: x => {
+  if (!st.peaks.length) return;
+  let best = -1, bd = Infinity;
+  st.peaks.forEach((q, i) => { const dd = Math.abs(q.apex - x); if (dd < bd) { bd = dd; best = i; } });
+  if (best >= 0 && bd < (massP.x1 - massP.x0) * 0.04) selectPeak(best);
+} });
+
+function drawMz(keep) {
+  if (!st.disp) { mzP.set(null); return; }
+  const series = [{ x: st.disp.x, y: st.disp.y100, c: 'ink', w: 1 }];
+  if (st.res && st.pre && $('showFit').checked) series.push({ x: st.pre.x, y: st.fit100, c: 'acc', w: 1.2, op: 0.75, noScale: true });
+  const marks = [];
+  const q = st.peaks[st.sel];
+  if (q) for (const c of q.charges) marks.push({ x: (q.avg + c.z * PROTON) / c.z, t: String(c.z) });
+  const d = { series, marks, xmin: st.disp.x[0], xmax: st.disp.x[st.disp.x.length - 1], xlabel: 'm/z', jx: 'm/z', ylabel: 'Relative intensity (%)', xname: 'm/z', xdec: 3 };
+  if (!mzP.d) mzP.set(d); else mzP.set(d, keep);
+}
+function drawMass(keep) {
+  if (!st.res) { massP.set(null); return; }
+  const regions = [], labels = [];
+  st.peaks.forEach((q, i) => {
+    if (i === st.sel) regions.push({ x0: q.lo, x1: q.hi, c: 'acc2' });
+    const lm = $('figLabel').value;
+    if (lm !== 'none') labels.push({ x: q.apex, y: q.height, t: isJournal() ? (lm === 'apex' ? q.apex : q.avg).toFixed(2) : fmt(lm === 'apex' ? q.apex : q.avg, 1), b: !isJournal() && i === st.sel, sub: $('modAnnot').checked && q.mod && !q.mod.isRef && q.mod.matches.length ? shortMod(q.mod) : '' });
+  });
+  const r = st.res;
+  massP.set({ series: [{ x: r.mass, y: st.S100, c: 'ink', w: 1.3 }], regions, labels, xmin: r.mass[0], xmax: r.mass[r.mass.length - 1], xlabel: 'Mass (Da)', jx: 'Mass/Da', ylabel: 'Relative intensity (%)', xname: 'Mass', xdec: 1 }, keep);
+}
+
+// ---------- data loading ----------
+function loadText(text, name) {
+  const sp = parseSpectrum(text);
+  if (sp.mz.length < 20) { setStatus('Could not read at least 20 m/z–intensity pairs from ' + (name || 'the input') + '.', true); return; }
+  rawState.raw = null; $('ticPanel').hidden = true;
+  loadData(sp, name);
+}
+function loadData(sp, name) {
+  const t0 = performance.now();
+  st.raw = sp; st.name = name; st.res = null; st.peaks = []; st.sel = -1;
+  st.native = medianSpacing(sp.mz);
+  $('mzMin').value = +sp.mz[0].toFixed(3); $('mzMax').value = +sp.mz[sp.mz.length - 1].toFixed(3);
+  $('dataInfo').textContent = `${name}: ${sp.mz.length.toLocaleString()} points, m/z ${fmt(sp.mz[0], 2)}–${fmt(sp.mz[sp.mz.length - 1], 2)}, median spacing ${st.native.toPrecision(3)} m/z.`;
+  // detect resolved isotopes: very narrow tallest peak
+  try {
+    const p0 = preprocess(sp.mz, sp.y, { step: dispStep(), smoothFWHM: 0, baselineWidth: 0 });
+    const e0 = estimateFWHM(p0.x, p0.y);
+    if (e0.fwhm < 0.6 && +$('smooth').value === 0) { $('smooth').value = 0.3; setStatus('Isotope structure is fully or partly resolved (tallest peak FWHM ' + e0.fwhm.toFixed(3) + ' m/z). Pre-smoothing set to 0.3 m/z so each charge state is fitted as one envelope, which gives average mass.'); }
+    else setStatus('Loaded in ' + Math.round(performance.now() - t0) + ' ms. Set the mass and charge ranges, then run.');
+  } catch (e) { setStatus(e.message, true); }
+  refreshDisp(); estimate(true);
+  $('runBtn').disabled = false;
+  drawMass(); renderTable(); renderMap(); $('kpis').hidden = true;
+}
+function dispStep() { const span = st.raw.mz[st.raw.mz.length - 1] - st.raw.mz[0]; return Math.max(st.native, span / 1.5e6); }
+function preOpts(step) { return { mzMin: +$('mzMin').value || 0, mzMax: +$('mzMax').value || 0, step, smoothFWHM: +$('smooth').value || 0, baselineWidth: +$('base').value || 0 }; }
+function refreshDisp() {
+  if (!st.raw) return;
+  try {
+    const p = preprocess(st.raw.mz, st.raw.y, preOpts(dispStep()));
+    st.disp = { x: p.x, y100: p.y.map(v => v * 100) };
+    drawMz(false);
+  } catch (e) { setStatus(e.message, true); }
+}
+function estimate(silent) {
+  if (!st.raw) return;
+  try {
+    const p = preprocess(st.raw.mz, st.raw.y, preOpts(dispStep()));
+    const e = estimateFWHM(p.x, p.y);
+    if (e.fwhm > 0 && Number.isFinite(e.fwhm)) { $('fwhm').value = +e.fwhm.toPrecision(3); if (!silent) setStatus(`Peak FWHM ≈ ${e.fwhm.toPrecision(3)} m/z, measured on the tallest peak (m/z ${e.at.toFixed(2)}) after pre-processing.`); }
+  } catch (e) { setStatus(e.message, true); }
+}
+function setStatus(t, warn) { const s = $('status'); s.textContent = t; s.className = 'note' + (warn ? ' w' : ''); }
+
+$('file').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  setStatus('Reading ' + f.name + '…');
+  const head = new Uint8Array(await f.slice(0, 20).arrayBuffer());
+  const isRaw = head[0] === 0x01 && head[1] === 0xa1 && head[2] === 0x46; // 0xa101 + "F" of UTF-16 "Finnigan"
+  if (isRaw) loadRaw(f); else loadText(await f.text(), f.name);
+});
+
+// ---------- .raw import ----------
+const rawState = { raw: null, file: null, ms1: [], rt: null, tic: null };
+async function loadRaw(file) {
+  try {
+    const t0 = performance.now();
+    const raw = await openRaw(file, t => setStatus(t + '…'));
+    setStatus('Reading scan parameters…');
+    const prm = await raw.allParams((d, n) => { $('prog').style.width = (d / n * 100).toFixed(0) + '%'; });
+    // MS1 = no master scan (DDA/DIA children carry the parent scan number)
+    const ms1 = raw.index.filter((e, i) => { const p = prm[i]; const ms = p ? p['Master Scan Number'] : undefined; return !(typeof ms === 'number' && ms > 0); });
+    if (!ms1.length) throw new Error('No MS1 scans found.');
+    // keep the dominant scan range
+    const key = e => e.low.toFixed(1) + '-' + e.high.toFixed(1), cnt = {};
+    for (const e of ms1) cnt[key(e)] = (cnt[key(e)] || 0) + 1;
+    const dom = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
+    rawState.ms1 = ms1.filter(e => key(e) === dom);
+    rawState.raw = raw; rawState.file = file;
+    rawState.rt = Float64Array.from(rawState.ms1, e => e.rt);
+    let mx = 0; for (const e of rawState.ms1) if (e.tic > mx) mx = e.tic;
+    rawState.tic = Float64Array.from(rawState.ms1, e => e.tic / mx * 100);
+    const coOK = !!raw.coefficients(await raw.params(rawState.ms1[0].scan));
+    $('ticPanel').hidden = false;
+    ticP.set({ series: [{ x: rawState.rt, y: rawState.tic, c: 'ink', w: 1.2 }], regions: [], xmin: rawState.rt[0], xmax: rawState.rt[rawState.rt.length - 1], xlabel: 'Retention time (min)', ylabel: 'TIC (%)', xname: 'RT', xdec: 2 });
+    $('dataInfo').textContent = `${file.name}: RAW v${raw.version}, ${raw.nScans} scans (${rawState.ms1.length} MS1, m/z ${dom.replace('-', '–')}), RT ${fmt(raw.index[0].rt, 2)}–${fmt(raw.index[raw.index.length - 1].rt, 2)} min.` + (Object.keys(cnt).length > 1 ? ` ${ms1.length - rawState.ms1.length} MS1 scans with a different m/z range were excluded.` : '');
+    $('prog').style.width = '0%';
+    if (!coOK) setStatus('Warning: no frequency-to-m/z calibration found in the scan trailer; m/z values may be wrong for this file.', true);
+    else setStatus(`Opened in ${Math.round(performance.now() - t0)} ms. Select the protein's elution window on the chromatogram, then press "Average scans".`);
+    autoRT();
+  } catch (e) { setStatus('Could not read ' + file.name + ': ' + (e.message || e), true); }
+}
+function rtScans() {
+  const a = Math.min(+$('rt0').value, +$('rt1').value), b = Math.max(+$('rt0').value, +$('rt1').value);
+  return rawState.ms1.filter(e => e.rt >= a && e.rt <= b);
+}
+function rtUpdate() {
+  if (!rawState.raw) return;
+  const sc = rtScans(), a = +$('rt0').value, b = +$('rt1').value;
+  ticP.d.regions = [{ x0: Math.min(a, b), x1: Math.max(a, b), c: 'acc2' }]; ticP.render();
+  $('rtInfo').textContent = sc.length ? `${sc.length} MS1 scans selected (#${sc[0].scan}–${sc[sc.length - 1].scan}, RT ${fmt(sc[0].rt, 2)}–${fmt(sc[sc.length - 1].rt, 2)} min). Drag to change · Shift-drag to zoom.` : 'No MS1 scans in this window.';
+}
+function autoRT() {
+  const t = rawState.tic, rt = rawState.rt; if (!t) return;
+  let k = 0; for (let i = 1; i < t.length; i++) if (t[i] > t[k]) k = i;
+  let l = k, r = k; while (l > 0 && t[l - 1] >= t[k] / 2) l--; while (r < t.length - 1 && t[r + 1] >= t[k] / 2) r++;
+  $('rt0').value = rt[l].toFixed(2); $('rt1').value = rt[r].toFixed(2); rtUpdate();
+}
+$('rtAuto').addEventListener('click', autoRT);
+for (const id of ['rt0', 'rt1']) $(id).addEventListener('change', rtUpdate);
+$('rtAvg').addEventListener('click', async () => {
+  if (!rawState.raw) return;
+  const sc = rtScans(); if (!sc.length) { setStatus('No MS1 scans in the selected RT window.', true); return; }
+  try {
+    const t0 = performance.now();
+    const sp = await averageScans(rawState.raw, sc.map(e => e.scan), (d, n) => { $('prog').style.width = (d / n * 100).toFixed(0) + '%'; setStatus(`Averaging scan ${d} / ${n}…`); });
+    $('prog').style.width = '0%';
+    const nm = `${rawState.file.name} · scans ${sc[0].scan}–${sc[sc.length - 1].scan} · RT ${sc[0].rt.toFixed(2)}–${sc[sc.length - 1].rt.toFixed(2)} min (${sc.length} averaged)`;
+    loadData(sp, nm);
+    setStatus(`Averaged ${sc.length} scans in ${Math.round(performance.now() - t0)} ms. ` + $('status').textContent);
+  } catch (e) { setStatus(e.message || String(e), true); }
+});
+$('usePaste').addEventListener('click', () => { const t = $('paste').value; if (!t.trim()) { setStatus('Paste a spectrum first.', true); return; } loadText(t, 'Pasted spectrum'); });
+function toText(sp) { const a = []; for (let i = 0; i < sp.mz.length; i++) a.push(sp.mz[i].toFixed(5) + ' ' + sp.y[i].toFixed(1)); return a.join('\n'); }
+$('ex1').addEventListener('click', () => {
+  const sp = makeExample({ species: [{ avg: 25000, rel: 1 }, { avg: 25162.14, rel: 0.3 }], resolution: 60000, mzMin: 800, mzMax: 1800, step: 0.004, zCentreMz: 1100, zsd: 4, noise: 0.005 });
+  Object.assign(vals, { mMin: 20000, mMax: 30000, mStep: 0.5, zMin: 10, zMax: 40, smooth: 0, base: 0, theo: 25000 }); applyVals();
+  loadText(toText(sp), 'Simulated 25 kDa protein + hexosylated form (true averages 25,000.00 and 25,162.14 Da, 30%)');
+});
+$('ex2').addEventListener('click', () => {
+  const sp = makeExample({ species: [{ avg: 148200, rel: 1 }, { avg: 148362.14, rel: 0.6 }, { avg: 148524.28, rel: 0.25 }], resolution: 1500, mzMin: 4500, mzMax: 7500, step: 0.05, zCentreMz: 5900, zsd: 2.2, noise: 0.01, baseline: 0.02 });
+  Object.assign(vals, { mMin: 140000, mMax: 160000, mStep: 2, zMin: 15, zMax: 40, smooth: 0, base: 50, theo: 148200 }); applyVals();
+  loadText(toText(sp), 'Simulated native antibody glycoforms (true averages 148,200.0, 148,362.1, 148,524.3 Da; 100:60:25)');
+});
+const vals = {};
+function applyVals() { for (const k in vals) $(k).value = vals[k]; for (const k in vals) delete vals[k]; }
+for (const id of ['mzMin', 'mzMax', 'smooth', 'base']) $(id).addEventListener('change', () => { refreshDisp(); });
+
+// ---------- run ----------
+function readParams() {
+  const g = id => +$(id).value;
+  const p = { massMin: g('mMin'), massMax: g('mMax'), massStep: g('mStep'), zMin: Math.round(g('zMin')), zMax: Math.round(g('zMax')), fwhm: g('fwhm'), iters: Math.round(g('iters')), zSmooth: g('beta'), thresh: g('thresh') };
+  const errs = [];
+  if (!(p.massMax > p.massMin)) errs.push('Mass max must exceed mass min.');
+  if (!(p.massStep > 0)) errs.push('Mass bin must be positive.');
+  if (!(p.zMin >= 1 && p.zMax >= p.zMin)) errs.push('Check the charge range.');
+  if (!(p.fwhm > 0)) errs.push('Peak FWHM must be positive.');
+  if (!(p.iters >= 1)) errs.push('Iterations must be ≥ 1.');
+  if (!(p.zSmooth >= 0 && p.zSmooth <= 1)) errs.push('β must be between 0 and 1.');
+  const gs = $('gstep').value.trim().toLowerCase();
+  p.gridStep = gs === 'auto' || gs === '' ? Math.max(st.native, p.fwhm / 8) : +gs;
+  if (!(p.gridStep > 0)) errs.push('Grid step must be "auto" or a positive number.');
+  if ((p.massMax - p.massMin) / p.massStep > 2e6) errs.push('More than 2 million mass bins: widen the bin or narrow the range.');
+  return { p, errs };
+}
+const tick = () => new Promise(r => setTimeout(r, 0));
+$('runBtn').addEventListener('click', async () => {
+  if (st.running || !st.raw) return;
+  const { p, errs } = readParams();
+  if (errs.length) { setStatus(errs.join(' '), true); return; }
+  st.running = true; st.stop = false; $('runBtn').disabled = true; $('stopBtn').disabled = false; $('prog').style.width = '0%';
+  setStatus('Preparing…'); await tick();
+  const t0 = performance.now();
+  try {
+    const pre = preprocess(st.raw.mz, st.raw.y, preOpts(p.gridStep));
+    const eng = createEngine(pre.x, pre.y, p);
+    if (!eng.work) throw new Error('No charge state of any mass in range lands inside the m/z window. Check the mass and charge ranges.');
+    setStatus(`Grid ${pre.x.length.toLocaleString()} points × ${eng.B.toLocaleString()} mass bins × ${eng.Z} charges (${(eng.work / 1e6).toFixed(1)} M kernel terms)…`);
+    await tick();
+    let done = 0, chunk = 1;
+    while (done < p.iters && !st.stop) {
+      const a = performance.now(); const n = Math.min(chunk, p.iters - done); eng.step(n); done += n;
+      const dt = performance.now() - a; chunk = Math.max(1, Math.round(n * 120 / Math.max(dt, 1)));
+      $('prog').style.width = (done / p.iters * 100).toFixed(1) + '%';
+      const eta = (performance.now() - t0) / done * (p.iters - done) / 1000;
+      setStatus(`Iteration ${done} / ${p.iters}${done < p.iters ? ' · ~' + Math.ceil(eta) + ' s left' : ''}`);
+      await tick();
+    }
+    const r = eng.result();
+    st.res = r; st.pre = pre; st.params = p;
+    let mx = 0; for (const v of r.S) if (v > mx) mx = v;
+    st.S100 = r.S.map(v => v / (mx || 1) * 100);
+    st.fit100 = r.yhat.map(v => v * 100);
+    st.time = (performance.now() - t0) / 1000;
+    mapState.x0 = r.mass[0]; mapState.x1 = r.mass[r.mass.length - 1];
+    pick(); massP.d = null; drawMass(false); drawMz(true); renderMap();
+    setStatus(`${st.stop ? 'Stopped' : 'Done'} after ${r.iter} iterations in ${st.time.toFixed(1)} s. Fit R² = ${r.r2.toFixed(4)}.`);
+  } catch (e) { setStatus(e.message || String(e), true); }
+  st.running = false; $('runBtn').disabled = false; $('stopBtn').disabled = true;
+});
+$('stopBtn').addEventListener('click', () => { st.stop = true; });
+
+// ---------- sequence → expected species ----------
+const seqState = { species: [], sites: [], showAll: false, err: '' };
+$('misAA').innerHTML = [['Q', 'Gln'], ['Y', 'Tyr'], ['F', 'Phe'], ['W', 'Trp'], ['K', 'Lys']].map(([a, n]) => `<label class="chk"><input type="checkbox" data-aa="${a}" ${'QYF'.includes(a) ? 'checked' : ''}> ${a} (${n})</label>`).join('');
+function ncaaList() {
+  const custom = parseCustomMods($('ncaaCustom').value).map(m => [String(m.d), m.n + ' (custom)']);
+  return NCAA.concat(custom).slice().sort((a, b) => a[1].localeCompare(b[1]));
+}
+function renderSites(seq) {
+  const pos = []; for (let i = 0; i < seq.length; i++) if (seq[i] === 'X') pos.push(i + 1);
+  const box = $('ncaaSites'), prev = [...box.querySelectorAll('select')].map(s => s.value), list = ncaaList();
+  if (box.dataset.n === String(pos.length) + '|' + list.length) { pos.forEach((p, k) => { const l = box.querySelector(`[data-k="${k}"] .pos`); if (l) l.textContent = `X${k + 1} · residue ${p}`; }); return; }
+  box.dataset.n = String(pos.length) + '|' + list.length;
+  box.innerHTML = pos.map((p, k) => `<div class="site" data-k="${k}"><label><span class="pos">X${k + 1} · residue ${p}</span><select data-k="${k}"><option value="">— choose ncAA —</option>${list.map(([v, n]) => `<option value="${esc(v)}|${esc(n)}">${esc(n)} (${(+v).toFixed(2)})</option>`).join('')}</select></label><canvas id="smi${k}" width="520" height="300" hidden></canvas></div>`).join('');
+  box.querySelectorAll('select').forEach((s, k) => { if (prev[k] && [...s.options].some(o => o.value === prev[k])) s.value = prev[k]; drawSmiles(k); });
+}
+function drawSmiles(k) {
+  const sel = $('ncaaSites').querySelector(`select[data-k="${k}"]`), cv = $('smi' + k); if (!sel || !cv) return;
+  const name = sel.value.split('|').slice(1).join('|'), smi = SMILES_DB[name];
+  if (!smi || typeof SmilesDrawer === 'undefined') { cv.hidden = true; return; }
+  try {
+    const dark = document.documentElement.dataset.theme === 'dark' || (!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches);
+    const d = new SmilesDrawer.Drawer({ width: 520, height: 300 });
+    SmilesDrawer.parse(smi, tree => { cv.hidden = false; d.draw(tree, cv, dark ? 'dark' : 'light', false); }, () => { cv.hidden = true; });
+  } catch { cv.hidden = true; }
+}
+function updateSeq() {
+  const seq = cleanSeq($('seq').value);
+  seqState.species = []; seqState.err = '';
+  renderSites(seq);
+  if (!seq) { $('seqInfo').textContent = 'Optional. With a sequence, expected species are generated and peaks are annotated automatically.'; $('spPanel').hidden = true; reassign(); return; }
+  const bad = checkSeq(seq);
+  if (bad) { seqState.err = `Unknown residue "${bad.a}" at position ${bad.pos}.`; $('seqInfo').textContent = seqState.err; $('spPanel').hidden = true; reassign(); return; }
+  const ncaa = [...$('ncaaSites').querySelectorAll('select')].map(s => { if (!s.value) return null; const [v, ...n] = s.value.split('|'); return { mw: +v, name: n.join('|') }; });
+  const opt = { met: $('seqMet').value, ss: $('seqSS').value, protease: $('seqProt').value, trunc: $('seqTrunc').checked, mis: [...$('misAA').querySelectorAll('input:checked')].map(i => i.dataset.aa), ncaa };
+  const plain = seq.replace(/X/g, '');
+  const ext = calcExt(plain); let extN = 0;
+  ncaa.forEach(n => { if (!n) return; const e = (NCAA_EXT[n.name] || []).find(x => x.wl === 280); if (e) extN += e.eps; });
+  const infoBase = `${seq.length} aa · pI ${calcPi(plain)} · ε280 ${(ext.reduced + extN).toLocaleString()} M⁻¹cm⁻¹${ext.oxidized !== ext.reduced ? ` (${(ext.oxidized + extN).toLocaleString()} with S–S)` : ''}`;
+  try {
+    const r = buildSpecies(seq, opt);
+    seqState.species = r.species;
+    const m = r.species[0];
+    $('seqInfo').textContent = `${infoBase} · expected product ${fmt(m.mass, 2)} Da (${m.label})` + (r.limited ? ' · more than 3 ncAA sites: misincorporation variants omitted' : '');
+    $('theo').value = m.mass.toFixed(2); $('modRef').value = 'theo';
+    renderSpecies();
+  } catch (e) { seqState.err = e.message; $('seqInfo').textContent = infoBase + ' · ' + e.message; $('spPanel').hidden = true; }
+  reassign(); renderKpis();
+}
+function renderSpecies() {
+  const sp = seqState.species; if (!sp.length) { $('spPanel').hidden = true; return; }
+  $('spPanel').hidden = false;
+  const main = sp[0], n = seqState.showAll ? sp.length : Math.min(12, sp.length);
+  $('spInfo').textContent = `${sp.length} species, sorted by how far each departs from the expected product (first row). Average masses.`;
+  $('spAll').textContent = seqState.showAll ? 'Show fewer' : `Show all (${sp.length})`; $('spAll').hidden = sp.length <= 12;
+  $('spBody').innerHTML = sp.slice(0, n).map((s, i) => `<tr class="${s.main ? 'main' : ''}"><td>${i + 1}</td><td>${esc(s.label)}${s.main ? ' (expected)' : ''}</td><td>${fmt(s.mass, 2)}</td><td>${i ? (s.mass - main.mass >= 0 ? '+' : '') + fmt(s.mass - main.mass, 2) : '–'}</td><td>${s.len}</td></tr>`).join('');
+}
+$('spAll').addEventListener('click', () => { seqState.showAll = !seqState.showAll; renderSpecies(); });
+$('spCsv').addEventListener('click', () => { const rows = [['species', 'average_mass_Da', 'delta_vs_expected_Da', 'length_aa', 'expected', 'sequence']]; const m = seqState.species[0]; seqState.species.forEach(s => rows.push(['"' + s.label + '"', s.mass.toFixed(3), (s.mass - m.mass).toFixed(3), s.len, s.main ? 'yes' : '', s.seq])); const t = csv(rows); save(`${base()}_expected_species_${stamp()}.csv`, t, t); });
+let seqT = 0;
+$('seq').addEventListener('input', () => { clearTimeout(seqT); seqT = setTimeout(updateSeq, 250); });
+for (const id of ['seqMet', 'seqSS', 'seqProt', 'seqTrunc', 'ncaaCustom']) $(id).addEventListener('change', updateSeq);
+$('misAA').addEventListener('change', updateSeq);
+$('ncaaSites').addEventListener('change', e => { const s = e.target.closest('select'); if (s) drawSmiles(+s.dataset.k); updateSeq(); });
+
+// ---------- peaks ----------
+function pick() {
+  if (!st.res) return;
+  const r = st.res, p = st.params;
+  st.peaks = pickPeaks(r.mass, r.S, { thresh: (+$('pThr').value || 0) / 100, window: +$('pWin').value || p.massStep * 5, frac: (+$('pFrac').value || 0) / 100 });
+  for (const q of st.peaks) {
+    const prof = chargeProfile(r, p.zMin, q.loIdx, q.hiIdx);
+    const mx = Math.max(...prof.map(c => c.v));
+    q.charges = prof.filter(c => c.v >= 0.05 * mx);
+    const sig = prof.filter(c => c.v >= 0.1 * mx);
+    const zmax = prof.reduce((a, c) => c.v > a.v ? c : a, prof[0]);
+    q.zText = sig.length ? `${sig[0].z}–${sig[sig.length - 1].z} (max ${zmax.z})` : '–';
+  }
+  st.sel = st.peaks.length ? st.peaks.reduce((bi, q, i, a) => q.height > a[bi].height ? i : bi, 0) : -1;
+  assign();
+  renderTable(); renderKpis();
+}
+const CATS = [['adduct', 'Adducts / salts'], ['chemical', 'Chemical / handling'], ['expression', 'Expression / processing'], ['ptm', 'Biological PTMs'], ['metal', 'Bound metal ions']];
+$('modCats').innerHTML = CATS.map(([k, t]) => `<label class="chk"><input type="checkbox" data-cat="${k}" checked> ${t}</label>`).join('');
+function activeMods() {
+  const on = new Set([...document.querySelectorAll('#modCats input:checked')].map(i => i.dataset.cat));
+  return MODS.filter(m => on.has(m.c)).concat(parseCustomMods($('modCustom').value));
+}
+function assign() {
+  for (const q of st.peaks) q.mod = null;
+  if (!$('modOn').checked || !st.peaks.length) return;
+  if ($('seqAnnot').checked && seqState && seqState.species.length) {
+    const main = seqState.species[0];
+    const dupNames = new Set(['Disulfide bond (−2H)', 'N-terminal Met removal', 'Met removal + N-acetylation']);
+    const res = annotateWithSpecies(st.peaks, seqState.species, activeMods().filter(m => !dupNames.has(m.n)), { tol: +$('modTol').value || 1, depth: +$('modDepth').value, topN: +$('modTop').value || 3 });
+    st.peaks.forEach((q, i) => { q.mod = { delta: q.avg - main.mass, ref: main.mass, useTheo: true, isRef: false, seq: true, matches: res[i].matches }; });
+    return;
+  }
+  const theo = +$('theo').value, useTheo = $('modRef').value === 'theo' && theo > 0;
+  const ref = useTheo ? theo : st.peaks.reduce((a, q) => q.height > a.height ? q : a, st.peaks[0]).avg;
+  const res = assignMods(st.peaks, ref, activeMods(), { tol: +$('modTol').value || 1, depth: +$('modDepth').value, topN: +$('modTop').value || 3, allowLoss: !useTheo });
+  st.peaks.forEach((q, i) => { q.mod = res[i]; q.mod.ref = ref; q.mod.useTheo = useTheo; });
+}
+function modText(md) {
+  if (md.seq) return md.matches.length ? md.matches.map(h => `${h.text} (${h.err >= 0 ? '+' : ''}${h.err.toFixed(2)})`).join('; ') : 'no species or modification within tolerance';
+  if (md.isRef) return md.useTheo ? 'matches theoretical mass' : 'reference (tallest peak)';
+  if (!md.matches.length) return 'no match within tolerance';
+  return md.matches.map(h => `${h.text} (${h.err >= 0 ? '+' : ''}${h.err.toFixed(2)})`).join('; ');
+}
+function shortMod(md) { return md.matches[0].short || ''; }
+function reassign() { if (!st.res) return; assign(); renderTable(); drawMass(true); }
+for (const id of ['modOn', 'seqAnnot', 'modRef', 'modTol', 'modDepth', 'modTop', 'modCustom', 'modAnnot']) $(id).addEventListener('change', reassign);
+$('modCats').addEventListener('change', reassign);
+for (const id of ['figStyle', 'figLabel', 'showFit']) $(id).addEventListener('change', () => { drawMz(true); drawMass(true); });
+function selectPeak(i) { st.sel = i; renderTable(); drawMass(true); drawMz(true); renderKpis(); }
+function renderTable() {
+  const tb = $('pkBody');
+  if (!st.peaks.length) { tb.innerHTML = `<tr><td colspan="12" style="text-align:left;color:var(--mut)">${st.res ? 'No peaks above the threshold.' : 'No results yet.'}</td></tr>`; return; }
+  const theo = +$('theo').value;
+  tb.innerHTML = st.peaks.map((q, i) => {
+    const dd = theo > 0 ? q.avg - theo : NaN;
+    return `<tr data-i="${i}" class="${i === st.sel ? 'sel' : ''}"><td>${i + 1}</td><td><b>${fmt(q.avg, 2)}</b></td><td>${fmt(q.apex, 2)}</td><td>${fmt(dd, 2)}</td><td>${fmt(dd / theo * 1e6, 1)}</td><td>${fmt(q.height, 1)}</td><td>${fmt(q.pct, 1)}</td><td>${fmt(q.fwhm, 1)}</td><td>${esc(q.zText)}</td><td>${q.mod ? (q.mod.isRef ? 'ref' : (q.mod.delta >= 0 ? '+' : '') + fmt(q.mod.delta, 2)) : '–'}</td><td class="a">${q.mod ? esc(modText(q.mod)) : '–'}</td><td class="f">${esc(q.flag)}</td></tr>`;
+  }).join('');
+}
+$('pkBody').addEventListener('click', e => { const tr = e.target.closest('tr[data-i]'); if (!tr) return; const i = +tr.dataset.i; selectPeak(i); const q = st.peaks[i]; const span = Math.max(50, (q.hi - q.lo) * 8); massP.setRange(q.avg - span / 2, q.avg + span / 2); });
+function renderKpis() {
+  const k = $('kpis'), q = st.peaks[st.sel];
+  if (!st.res || !q) { k.hidden = true; return; }
+  const theo = +$('theo').value;
+  const dd = theo > 0 ? `<div class="sm"><b>${(q.avg - theo >= 0 ? '+' : '') + fmt(q.avg - theo, 2)} Da</b><span>vs theoretical (${fmt((q.avg - theo) / theo * 1e6, 1)} ppm)</span></div>` : '';
+  k.innerHTML = `<div><b>${fmt(q.avg, 2)} Da</b><span>average mass, peak ${st.sel + 1} of ${st.peaks.length}</span></div><div class="sm"><b>${fmt(q.apex, 2)}</b><span>apex (Da)</span></div>${dd}<div class="sm"><b>${esc(q.zText)}</b><span>charge states</span></div><div class="sm"><b>${st.res.r2.toFixed(4)}</b><span>fit R² · ${st.res.iter} iterations</span></div>`;
+  k.hidden = false;
+}
+for (const id of ['pThr', 'pWin', 'pFrac']) $(id).addEventListener('change', () => { pick(); drawMass(true); drawMz(true); });
+$('theo').addEventListener('input', () => { assign(); renderTable(); renderKpis(); drawMass(true); });
+$('estBtn').addEventListener('click', () => estimate(false));
+
+// ---------- exports ----------
+function stamp() { const d = new Date(), z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}`; }
+async function save(filename, data, fallbackText) {
+  if (!downloads && !window.claude) { // standalone file opened locally: ordinary browser download
+    const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type: 'text/plain' }));
+    const a = document.createElement('a'); a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000); note('Saved ' + filename + '.'); return;
+  }
+  if (!downloads) {
+    if (fallbackText != null) { try { await navigator.clipboard.writeText(fallbackText); note('Saving files is not available in this view, so ' + filename + ' was copied to the clipboard instead.'); } catch { note('Saving files is not available in this view, and the clipboard was refused.'); } }
+    else note('Saving files is not available in this view. Open the page in claude.ai in a browser to export images.');
+    return;
+  }
+  try { await downloads.save({ filename, data }); note('Saved ' + filename + '.'); }
+  catch (e) {
+    if (e && e.code === 'declined') return note('Save cancelled.');
+    if (fallbackText != null) { try { await navigator.clipboard.writeText(fallbackText); return note('Could not save (' + (e.code || 'error') + '); copied to the clipboard instead.'); } catch {} }
+    note('Could not save ' + filename + ' (' + (e && (e.code || e.message)) + ').');
+  }
+}
+function note(t) { $('dlNote').textContent = t; setStatus(t); }
+function csv(rows) { return rows.map(r => r.join(',')).join('\n') + '\n'; }
+function pngFrom(svgStr, w, h) {
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => { const c = document.createElement('canvas'); c.width = w * 2; c.height = h * 2; const x = c.getContext('2d'); x.scale(2, 2); x.drawImage(img, 0, 0); c.toBlob(b => b ? res(b) : rej(new Error('PNG encoding failed')), 'image/png'); };
+    img.onerror = () => rej(new Error('Could not render the SVG'));
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgStr);
+  });
+}
+const base = () => (rawState.file ? rawState.file.name : (st.name || 'spectrum')).replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9 _.-]+/g, '').trim().slice(0, 40).replace(/\s+/g, '_') || 'spectrum';
+function mzCSV() {
+  const rows = [['mz', 'intensity_pct']]; const d = st.disp;
+  if (st.res && st.pre) { rows[0] = ['mz', 'data_pct', 'fit_pct', 'residual_pct']; const pre = st.pre; for (let i = 0; i < pre.x.length; i++) rows.push([pre.x[i].toFixed(5), (pre.y[i] * 100).toFixed(4), st.fit100[i].toFixed(4), ((pre.y[i] * 100) - st.fit100[i]).toFixed(4)]); }
+  else for (let i = 0; i < d.x.length; i++) rows.push([d.x[i].toFixed(5), d.y100[i].toFixed(4)]);
+  return csv(rows);
+}
+function ticCSV() { const rows = [['scan', 'rt_min', 'tic', 'tic_pct']]; rawState.ms1.forEach((e, i) => rows.push([e.scan, e.rt.toFixed(5), e.tic.toExponential(6), rawState.tic[i].toFixed(4)])); return csv(rows); }
+function massCSV() { const r = st.res, rows = [['mass_Da', 'intensity_pct']]; for (let j = 0; j < r.B; j++) rows.push([r.mass[j].toFixed(3), st.S100[j].toFixed(5)]); return csv(rows); }
+function mapCSV() { const r = st.res, p = st.params, rows = [['mass_Da', ...Array.from({ length: r.Z }, (_, i) => 'z' + (p.zMin + i))]]; for (let j = 0; j < r.B; j++) { const row = [r.mass[j].toFixed(3)]; for (let zi = 0; zi < r.Z; zi++) row.push(r.F[zi * r.B + j].toExponential(4)); rows.push(row); } return csv(rows); }
+function peaksRows() {
+  const theo = +$('theo').value;
+  const rows = [['peak', 'average_mass_Da', 'apex_mass_Da', 'delta_theo_Da', 'delta_ppm', 'height_pct', 'area_pct', 'fwhm_Da', 'window_lo_Da', 'window_hi_Da', 'charges', 'reference_mass_Da', 'delta_ref_Da', 'possible_assignments', 'note']];
+  const qq = s => '"' + String(s).replace(/"/g, "'") + '"';
+  st.peaks.forEach((q, i) => { const dd = theo > 0 ? q.avg - theo : NaN; rows.push([i + 1, q.avg.toFixed(3), q.apex.toFixed(3), Number.isFinite(dd) ? dd.toFixed(3) : '', Number.isFinite(dd) ? (dd / theo * 1e6).toFixed(2) : '', q.height.toFixed(2), q.pct.toFixed(2), q.fwhm.toFixed(2), q.lo.toFixed(2), q.hi.toFixed(2), qq(q.zText), q.mod ? q.mod.ref.toFixed(3) : '', q.mod ? q.mod.delta.toFixed(3) : '', qq(q.mod ? modText(q.mod) : ''), qq(q.flag)]); });
+  return rows;
+}
+function paramsObj() { const { p } = readParams(); return { tool: 'Intact Protein Mass Analyser (charge-smoothed Richardson-Lucy deconvolution)', exported: new Date().toString(), spectrum: st.name, preprocessing: preOpts(p.gridStep), deconvolution: p, peaks: { min_height_pct: +$('pThr').value, window_Da: +$('pWin').value, centroid_cutoff_pct: +$('pFrac').value, theoretical_Da: +$('theo').value || null }, sequence: cleanSeq($('seq').value) || null, sequence_options: { met: $('seqMet').value, disulfides: $('seqSS').value, protease: $('seqProt').value, truncation: $('seqTrunc').checked, misincorporation: [...$('misAA').querySelectorAll('input:checked')].map(i => i.dataset.aa), ncaa: [...$('ncaaSites').querySelectorAll('select')].map(s => s.value.split('|').slice(1).join('|') || null) }, expected_mass_Da: seqState.species[0] ? +seqState.species[0].mass.toFixed(3) : null, proton_mass: PROTON, result: st.res ? { iterations: st.res.iter, r2: st.res.r2, seconds: st.time } : null }; }
+
+document.querySelectorAll('.tools[data-plot]').forEach(tb => tb.addEventListener('click', async e => {
+  const b = e.target.closest('button[data-a]'); if (!b) return;
+  const which = tb.dataset.plot, a = b.dataset.a, P = which === 'mz' ? mzP : which === 'mass' ? massP : which === 'tic' ? ticP : null;
+  if (P && !P.d) return note('Nothing to show yet.');
+  if (which === 'map' && !st.res) return note('Run a deconvolution first.');
+  if (a === 'in') return P.zoom(0.6);
+  if (a === 'out') return P.zoom(1 / 0.6);
+  if (a === 'reset') return P.reset();
+  if (a === 'y2') { P.ymul *= 2; return P.render(); }
+  if (a === 'y5') { P.ymul = Math.max(1, P.ymul / 2); return P.render(); }
+  const W = 1000, H = which === 'map' ? 360 : (P && P.o.journal && P.o.journal()) ? 600 : 420;
+  const svgStr = P ? P.exportSVG(W, H) : `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${mapBuild(W, H, pal(true), true)}</svg>`;
+  const nm = `${base()}_${which === 'mz' ? 'mz_spectrum' : which === 'mass' ? 'mass_spectrum' : which === 'tic' ? 'TIC' : 'charge_mass_map'}_${stamp()}`;
+  if (a === 'svg') return save(nm + '.svg', svgStr, svgStr);
+  if (a === 'png') { try { return save(nm + '.png', await pngFrom(svgStr, W, H)); } catch (err) { return note(err.message); } }
+  if (a === 'csv') { const t = which === 'mz' ? mzCSV() : which === 'mass' ? massCSV() : which === 'tic' ? ticCSV() : mapCSV(); return save(nm + '.csv', t, t); }
+}));
+$('pkCsv').addEventListener('click', () => { if (!st.peaks.length) return note('No peaks yet.'); const t = csv(peaksRows()); save(`${base()}_peaks_${stamp()}.csv`, t, t); });
+$('pkCopy').addEventListener('click', async () => { if (!st.peaks.length) return note('No peaks yet.'); const t = peaksRows().map(r => r.map(v => String(v).replace(/"/g, '')).join('\t')).join('\n'); try { await navigator.clipboard.writeText(t); note('Peak table copied (tab-separated; pastes into Excel).'); } catch { note('The clipboard was refused in this view.'); } });
+$('saveP').addEventListener('click', () => { const t = JSON.stringify(paramsObj(), null, 2); save(`${base()}_parameters_${stamp()}.json`, t, t); });
+
+// ---------- remember inputs ----------
+const KEEP = ['seq', 'seqMet', 'seqSS', 'seqProt', 'ncaaCustom', 'smooth', 'base', 'gstep', 'mMin', 'mMax', 'mStep', 'iters', 'zMin', 'zMax', 'fwhm', 'beta', 'thresh', 'pThr', 'pWin', 'pFrac', 'theo', 'figStyle', 'figLabel', 'modRef', 'modTol', 'modDepth', 'modTop', 'modCustom'];
+try { const s = JSON.parse(localStorage.getItem('deconv-inputs') || '{}'); for (const k of KEEP) if (s[k] != null) $(k).value = s[k]; } catch {}
+document.addEventListener('change', () => { try { const s = {}; for (const k of KEEP) s[k] = $(k).value; localStorage.setItem('deconv-inputs', JSON.stringify(s)); } catch {} });
+
+// ---------- theme switch (page only; exports always use the light/white palette) ----------
+function setTheme(t) {
+  if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
+  try { localStorage.setItem('ipma-theme', t); } catch {}
+  document.querySelectorAll('.theme button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.t === t)));
+}
+{ let t = 'auto'; try { t = localStorage.getItem('ipma-theme') || 'auto'; } catch {} document.querySelectorAll('.theme button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.t === t))); }
+document.querySelector('.theme').addEventListener('click', e => { const b = e.target.closest('button[data-t]'); if (b) setTheme(b.dataset.t); });
+// ---------- theme changes ----------
+const redraw = () => { mzP.render(); massP.render(); ticP.render(); renderMap(); document.querySelectorAll('#ncaaSites select').forEach((s, k) => drawSmiles(k)); };
+const themeMO = new MutationObserver(redraw); themeMO.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', redraw); } catch {}
+
+mzP.render(); massP.render(); renderMap();
+updateSeq();
+window.addEventListener('load', () => document.querySelectorAll('#ncaaSites select').forEach((s, k) => drawSmiles(k)));
+(async () => { try { downloads = window.claude && window.claude.use ? await window.claude.use('downloads') : null; } catch { downloads = null; } if (!downloads && window.claude) $('dlNote').textContent = 'File saving is unavailable in this view; CSV, SVG and JSON exports copy to the clipboard instead.'; else $('dlNote').textContent = ''; })();
+}
+</script>
+</body>
+</html>

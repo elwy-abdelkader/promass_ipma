@@ -1,0 +1,12 @@
+This project includes a JavaScript port of portions of OpenTFRaw
+(https://github.com/Sigilweaver/OpenTFRaw), Copyright its authors,
+licensed under the Apache License, Version 2.0
+(http://www.apache.org/licenses/LICENSE-2.0).
+
+Modifications: ported from Rust to JavaScript; restricted to RAW format
+versions 64/66 profile scans; frequency-to-m/z conversion taken from the
+per-scan "Conversion Parameter A-E" trailer values.
+
+Sequence mass tables, non-canonical amino acid data, structures (SMILES),
+pI and extinction-coefficient functions are taken from ProMass2
+(https://github.com/elwy-abdelkader/ProMass2).
