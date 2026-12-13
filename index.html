@@ -199,6 +199,7 @@ tr.main td{background:var(--mist);font-weight:600}
 .chip{display:inline-block;padding:1px 7px;border-radius:9px;font-size:12px;background:var(--acc);color:var(--accink);font-weight:600;margin-right:4px}
 .chip.p{background:transparent;color:var(--mut);border:1px dashed var(--mut);font-weight:500}
 #spPanel th:nth-child(3){text-align:left}
+.site .ncaaQ{width:100%;margin:4px 0 3px}
 .chip.t{background:color-mix(in srgb,var(--warn) 22%,transparent);color:var(--ink);border:1px solid var(--warn)}
 #spBody tr.tent td{background:color-mix(in srgb,var(--warn) 9%,transparent)}
 #spBody tr.tent td:first-child{box-shadow:inset 4px 0 0 var(--warn)}
@@ -341,7 +342,7 @@ tbody tr{cursor:pointer}
 </footer>
 
 <script>
-const APP_VERSION = 'v1.6.0', APP_DATE = '2026-12-13', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
+const APP_VERSION = 'v1.6.1', APP_DATE = '2026-12-13', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
 document.getElementById('appVer').textContent = `Version ${APP_VERSION} (${APP_DATE})`;
 </script>
 <script id="coreScript">
@@ -2659,16 +2660,30 @@ $('stopBtn').addEventListener('click', () => { st.stop = true; });
 // ---------- sequence → expected species ----------
 const seqState = { species: [], sites: [], showAll: false, err: '' };
 $('misAA').innerHTML = [['Q', 'Gln'], ['Y', 'Tyr'], ['F', 'Phe'], ['W', 'Trp'], ['K', 'Lys']].map(([a, n]) => `<label class="chk"><input type="checkbox" data-aa="${a}" ${'QYF'.includes(a) ? 'checked' : ''}> ${a} (${n})</label>`).join('');
+// chromophore pseudo-entries are left out: chromophore maturation has its own option (section 0)
 function ncaaList() {
   const custom = parseCustomMods($('ncaaCustom').value).map(m => [String(m.d), m.n + ' (custom)']);
-  return NCAA.concat(custom).slice().sort((a, b) => a[1].localeCompare(b[1]));
+  return NCAA.filter(x => !/chromophore/i.test(x[1])).concat(custom).slice().sort((a, b) => a[1].localeCompare(b[1]));
+}
+// search: words match the name or abbreviation (all words, any order); a number matches the free
+// amino acid mass or the residue mass (free − H₂O): ±1 Da for a whole number, ±0.5 Da with one
+// decimal, ±0.05 Da with two or more (e.g. 241.07)
+function ncaaMatch(q, v, n) {
+  q = q.trim().toLowerCase(); if (!q) return true;
+  const num = /^[+-]?\d+(\.\d+)?$/.test(q) ? +q : NaN;
+  if (Number.isFinite(num)) { const m = +v, tol = q.includes('.') ? Math.max(0.05, 0.5 * 10 ** -(q.split('.')[1].length - 1)) : 1; return Math.abs(m - num) <= tol || Math.abs(m - 18.0153 - num) <= tol; }
+  const name = n.toLowerCase(); return q.split(/\s+/).every(w => name.includes(w));
+}
+function ncaaOptions(list, q, cur) {
+  const hit = list.filter(([v, n]) => ncaaMatch(q, v, n) || `${v}|${n}` === cur);
+  return { html: `<option value="">${q ? `— ${hit.filter(([v, n]) => `${v}|${n}` !== cur || ncaaMatch(q, v, n)).length} match${hit.length === 1 ? '' : 'es'} —` : '— choose ncAA —'}</option>` + hit.map(([v, n]) => `<option value="${esc(v)}|${esc(n)}">${esc(n)} (${(+v).toFixed(2)}; residue ${(+v - 18.0153).toFixed(2)})</option>`).join(''), n: hit.length };
 }
 function renderSites(seq) {
   const pos = []; for (let i = 0; i < seq.length; i++) if (seq[i] === 'X') pos.push(i + 1);
   const box = $('ncaaSites'), prev = [...box.querySelectorAll('select')].map(s => s.value), list = ncaaList();
   if (box.dataset.n === String(pos.length) + '|' + list.length) { pos.forEach((p, k) => { const l = box.querySelector(`[data-k="${k}"] .pos`); if (l) l.textContent = `X${k + 1} · residue ${p}`; }); return; }
   box.dataset.n = String(pos.length) + '|' + list.length;
-  box.innerHTML = pos.map((p, k) => `<div class="site" data-k="${k}"><label><span class="pos">X${k + 1} · residue ${p}</span><select data-k="${k}"><option value="">— choose ncAA —</option>${list.map(([v, n]) => `<option value="${esc(v)}|${esc(n)}">${esc(n)} (${(+v).toFixed(2)})</option>`).join('')}</select></label><canvas id="smi${k}" width="520" height="300" hidden></canvas></div>`).join('');
+  box.innerHTML = pos.map((p, k) => `<div class="site" data-k="${k}"><label><span class="pos">X${k + 1} · residue ${p}</span><input type="search" class="ncaaQ" data-k="${k}" placeholder="Search name, abbreviation or mass (e.g. boron, BoPC, 241.07, 223)" autocomplete="off" spellcheck="false"><select data-k="${k}">${ncaaOptions(list, '', '').html}</select></label><canvas id="smi${k}" width="520" height="300" hidden></canvas></div>`).join('');
   box.querySelectorAll('select').forEach((s, k) => { if (prev[k] && [...s.options].some(o => o.value === prev[k])) s.value = prev[k]; drawSmiles(k); });
 }
 function drawSmiles(k) {
@@ -2753,7 +2768,17 @@ let seqT = 0;
 $('seq').addEventListener('input', () => { clearTimeout(seqT); seqT = setTimeout(updateSeq, 250); });
 for (const id of ['seqMet', 'seqSS', 'seqProt', 'seqTrunc', 'seqTerm', 'ncaaCustom', 'chromType', 'chromPos', 'chromCustom', 'chromFrag']) $(id).addEventListener('change', updateSeq);
 $('misAA').addEventListener('change', updateSeq);
-$('ncaaSites').addEventListener('change', e => { const s = e.target.closest('select'); if (s) drawSmiles(+s.dataset.k); updateSeq(); });
+$('ncaaSites').addEventListener('change', e => { const s = e.target.closest('select'); if (!s) return; drawSmiles(+s.dataset.k); updateSeq(); });
+$('ncaaSites').addEventListener('input', e => {
+  const q = e.target.closest('.ncaaQ'); if (!q) return;
+  const sel = $('ncaaSites').querySelector(`select[data-k="${q.dataset.k}"]`), cur = sel.value, o = ncaaOptions(ncaaList(), q.value, cur);
+  sel.innerHTML = o.html; sel.value = cur;
+});
+$('ncaaSites').addEventListener('keydown', e => {
+  const q = e.target.closest('.ncaaQ'); if (!q || e.key !== 'Enter') return; e.preventDefault();
+  const sel = $('ncaaSites').querySelector(`select[data-k="${q.dataset.k}"]`), first = [...sel.options].find(op => op.value && ncaaMatch(q.value, ...op.value.split('|').reduce((a, x, i) => i ? [a[0], (a[1] ? a[1] + '|' : '') + x] : [x, ''], ['', ''])));
+  if (first) { sel.value = first.value; sel.dispatchEvent(new Event('change', { bubbles: true })); }
+});
 
 // ---------- peaks ----------
 const DUPN = new Set(['Disulfide bond (−2H)', 'N-terminal Met removal', 'Met removal + N-acetylation']);
