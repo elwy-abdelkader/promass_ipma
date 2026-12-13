@@ -210,7 +210,24 @@ function annotateWithSpecies(peaks, species, mods, o) {
   if (mono) { cand = cand.filter(c => c.dm !== null).sort((a, b) => a.dm - b.dm); species = species.filter(s => s.mono); }
   const key = mono ? 'dm' : 'd', ds = Float64Array.from(cand, c => c[key]);
   const lbD = v => { let lo = 0, hi = ds.length; while (lo < hi) { const mm = (lo + hi) >> 1; if (ds[mm] < v) lo = mm + 1; else hi = mm; } return lo; };
-  return peaks.map(q => {
+  // best (lowest) score of any species ± modification combination at mass M, without building hit objects
+  const bestCost = (M, tol) => {
+    let b = Infinity;
+    for (const sp of species) {
+      const need = M - (mono ? sp.mono : sp.mass);
+      if (Math.abs(need) <= tol) { const e = need / (tol / 2), c = sp.prior + 0.5 * e * e; if (c < b) b = c; }
+      for (let i = lbD(need - tol); i < ds.length && ds[i] <= need + tol; i++) {
+        const cd = cand[i]; if (sp.prior + cd.pen >= b) continue; if (!siteOK(cd, sp)) continue;
+        const e = (need - cd[key]) / (tol / 2), c = sp.prior + cd.pen + 0.5 * e * e; if (c < b) b = c;
+      }
+    }
+    return b;
+  };
+  // Decoys: nDec masses spread quasi-uniformly over M ± (3·tol … span), excluding the observed mass
+  // itself. p = chance that a mass with no relation to this protein, in the same neighbourhood and
+  // searched the same way, scores at least as well as the best assignment.
+  const nDec = o.decoys == null ? 200 : o.decoys, span = o.decoySpan || 300;
+  const out = peaks.map(q => {
     const hits = [], M = mono ? q.mono : q.avg, tol = mono ? o.ppm * 1e-6 * M : o.tol;
     for (const sp of species) {
       const need = M - (mono ? sp.mono : sp.mass);
@@ -225,13 +242,24 @@ function annotateWithSpecies(peaks, species, mods, o) {
     for (const h of hits) { if (seen.has(h.text)) continue; seen.add(h.text); uniq.push(h); }
     for (const h of uniq) h.tier = h.dev <= 2 && h.n <= 1 && !h.rare && Math.abs(h.err) <= tol / 2 ? 'confident' : h.dev <= 2 ? 'tentative' : 'unassigned';
     const best = uniq[0];
-    let alts = [];
+    let alts = [], p = null;
     if (best) {
       alts = uniq.filter(h => h !== best && h.cost <= best.cost + 1).slice(0, 10);
       if (best.tier === 'confident' && alts.some(h => h.sp !== best.sp)) { best.tier = 'tentative'; best.ambiguous = true; }
+      if (nDec > 0) {
+        const lo = 3 * tol, w = Math.max(span, 10 * tol) - lo; let k = 0;
+        for (let j = 0; j < nDec; j++) { const u = (j * 0.6180339887 + 0.5) % 1, s = (j & 1 ? 1 : -1) * (lo + u * w); if (bestCost(M + s, tol) <= best.cost + 1e-9) k++; }
+        p = (k + 1) / (nDec + 1); best.p = p;
+        if (best.tier === 'confident' && p > (o.pMax || 0.05)) { best.tier = 'tentative'; best.chance = true; }
+      }
     }
-    return { matches: uniq.slice(0, topN), alts, tier: best ? best.tier : 'unassigned' };
+    return { matches: uniq.slice(0, topN), alts, tier: best ? best.tier : 'unassigned', p };
   });
+  // Benjamini–Hochberg q-values across the peaks that have an assignment
+  const idx = out.map((r, i) => i).filter(i => out[i].p != null).sort((a, b) => out[a].p - out[b].p);
+  let qm = 1;
+  for (let r = idx.length - 1; r >= 0; r--) { const i = idx[r]; qm = Math.min(qm, out[i].p * idx.length / (r + 1)); out[i].q = qm; if (out[i].matches[0]) out[i].matches[0].q = qm; }
+  return out;
 }
 
 if (typeof module !== 'undefined') module.exports = { ncaaDegradations, findChromophore, chromophoreSetup, CHROM_STATES, buildSpecies, modCandidates, annotateWithSpecies, cleanSeq, checkSeq, PROTEASES };

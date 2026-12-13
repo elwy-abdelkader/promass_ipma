@@ -230,6 +230,25 @@ tbody tr{cursor:pointer}
       <button class="btn pri" id="rtAvg" type="button">Average scans</button>
     </div>
     <p class="hint" id="rtInfo">Drag across the protein peak to select scans · Shift-drag to zoom · wheel to zoom · double-click to reset.</p>
+    <details id="featDet"><summary>Find all species across the run (LC features)</summary>
+      <div class="rtrow">
+        <label>Segment (min)<input type="text" id="featSeg" value="auto" title="auto = a third of the main TIC peak's width, at least 3 scans"></label>
+        <label>TIC above (% of range)<input type="number" id="featTic" value="5" min="0" max="100" step="1"></label>
+        <label>Iterations / segment<input type="number" id="featIter" value="40" min="5" step="5"></label>
+        <label>Link tolerance (Da)<input type="number" id="featTol" value="2" min="0.1" step="0.5"></label>
+        <label>Report above (% of total)<input type="number" id="featMin" value="0.5" min="0" step="0.5"></label>
+        <button class="btn pri" id="featRun" type="button">Find features</button><button class="btn" id="featStop" type="button" disabled>Stop</button>
+      </div>
+      <p class="hint">Splits the eluting part of the run into RT segments, deconvolves each with the current mass, charge and pre-processing settings (fewer iterations, mass bin ≥ 1 Da), then links masses across segments into features (mass × RT). Co-eluting species are separated by mass; species eluting at different times are separated even when their masses are close. Click a feature to select its elution window, then analyse it at full settings.</p>
+    </details>
+  </section>
+
+  <section class="panel" id="featPanel" hidden>
+    <div class="ph"><h2>LC features (mass × retention time)</h2><div class="tools"><button class="btn" id="featAnalyse" disabled>Analyse selected feature</button><button class="btn" id="featCsv">CSV</button><button class="btn" id="featSvg">SVG</button></div></div>
+    <p class="hint" id="featInfo"></p>
+    <svg class="plot" id="featMap" style="height:300px;cursor:pointer" aria-label="Feature map, retention time against mass"></svg>
+    <svg class="plot" id="eicPlot" style="height:200px" aria-label="Elution profiles of the features"></svg>
+    <div class="scroll"><table><thead><tr><th>#</th><th>Mass (Da)</th><th>± SD across RT</th><th>RT apex (min)</th><th>Elution window (min)</th><th>Segments</th><th>% of total (XIC)</th><th>S/N (n z)</th><th>Δ expected (Da)</th><th class="l">Assignment</th></tr></thead><tbody id="featBody"></tbody></table></div>
   </section>
 
   <section class="panel">
@@ -257,6 +276,13 @@ tbody tr{cursor:pointer}
     <div class="ph"><h2>Peaks</h2>
       <div class="tools"><button class="btn" id="pkCsv">CSV</button><button class="btn" id="pkCopy">Copy table</button></div></div>
     <div class="scroll"><table><thead><tr><th>#</th><th>Average mass (Da)</th><th>± SD (n z)</th><th>Mono (Da) ± SD</th><th>Apex (Da)</th><th>Δ theo (Da)</th><th>Δ (ppm)</th><th>Height %</th><th>Area %</th><th>FWHM (Da)</th><th>Charges</th><th>Δ expected (Da)</th><th>Assignment (confidence; error, Da)</th><th>Note</th></tr></thead><tbody id="pkBody"><tr><td colspan="14" style="text-align:left;color:var(--mut)">No results yet.</td></tr></tbody></table></div>
+  </section>
+
+  <section class="panel" id="envPanel" hidden>
+    <div class="ph"><h2 id="envTitle">Isotope-envelope check</h2></div>
+    <p class="hint" id="envSum"></p>
+    <div class="scroll"><table><thead><tr><th class="l">Candidate</th><th>Theoretical mono (Da)</th><th>Fitted mono (Da)</th><th>Error (ppm)</th><th>z (σ)</th><th>Envelope cosine</th><th>Verdict</th></tr></thead><tbody id="envBody"></tbody></table></div>
+    <p class="hint">Each candidate's own isotope pattern is fitted to the resolved charge states; the error is the fitted minus theoretical monoisotopic mass. σ combines the instrument accuracy (half the mono tolerance) with the fit's standard error. Excluded = more than 3σ. Formulas within about 1 ppm of each other cannot be separated this way, and the envelope shape distinguishes formulas only when they differ by heavy atoms (Br, Se, metals) or isotope labels.</p>
   </section>
 
   <section class="panel" id="zPanel" hidden>
@@ -298,7 +324,7 @@ tbody tr{cursor:pointer}
 </footer>
 
 <script>
-const APP_VERSION = 'v1.1.0', APP_DATE = '2026-12-13', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
+const APP_VERSION = 'v1.2.0', APP_DATE = '2026-12-13', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
 document.getElementById('appVer').textContent = `Version ${APP_VERSION} (${APP_DATE})`;
 /*CORE*/
 </script>
@@ -388,7 +414,7 @@ class Plot {
     s += `<text transform="translate(13 ${m.t + ph / 2}) rotate(-90)" text-anchor="middle" font-size="12">${esc(d.ylabel)}</text></g>`;
     s += `<defs><clipPath id="c${this.o.id}"><rect x="${m.l}" y="${m.t - 20}" width="${pw}" height="${ph + 20}"/></clipPath></defs><g clip-path="url(#c${this.o.id})">`;
     for (const r of d.regions || []) { const a = this.px(r.x0, pw), b = this.px(r.x1, pw); s += `<rect x="${a}" y="${m.t}" width="${Math.max(1, b - a)}" height="${ph}" fill="${P[r.c] || P.acc2}" opacity="${r.op ?? 1}"/>`; }
-    for (const se of d.series) { const om = se.ownScale ? this.seriesMax(se) : 0, sc = se.ownScale ? (om > 0 ? ymax / 1.1 / om * 1 : 1) : 1; s += `<path d="${this.path(se, pw, Yf(sc, !!se.mirror))}" fill="none" stroke="${P[se.c]}" stroke-width="${se.w || 1}" stroke-linejoin="round" opacity="${se.op ?? 1}"/>`; }
+    for (const se of d.series) { const om = se.ownScale ? this.seriesMax(se) : 0, sc = se.ownScale ? (om > 0 ? ymax / 1.1 / om * 1 : 1) : 1; s += `<path d="${this.path(se, pw, Yf(sc, !!se.mirror))}" fill="none" stroke="${se.col || P[se.c]}" stroke-width="${se.w || 1}" stroke-linejoin="round" opacity="${se.op ?? 1}"/>`; }
     for (const mk of d.marks || []) {
       if (mk.x < this.x0 || mk.x > this.x1) continue;
       const x = this.px(mk.x, pw);
@@ -619,7 +645,7 @@ function drawMass(keep) {
 function loadText(text, name) {
   const sp = parseSpectrum(text);
   if (sp.mz.length < 20) { setStatus('Could not read at least 20 m/z–intensity pairs from ' + (name || 'the input') + '.', true); return; }
-  rawState.raw = null; $('ticPanel').hidden = true;
+  rawState.raw = null; $('ticPanel').hidden = true; $('featPanel').hidden = true;
   loadData(sp, name);
 }
 function loadData(sp, name) {
@@ -683,7 +709,7 @@ async function loadRaw(file) {
     for (const e of ms1) cnt[key(e)] = (cnt[key(e)] || 0) + 1;
     const dom = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
     rawState.ms1 = ms1.filter(e => key(e) === dom);
-    rawState.raw = raw; rawState.file = file;
+    rawState.raw = raw; rawState.file = file; if (typeof feat !== 'undefined') { feat.list = []; feat.segs = []; feat.sel = -1; } $('featPanel').hidden = true;
     rawState.rt = Float64Array.from(rawState.ms1, e => e.rt);
     let mx = 0; for (const e of rawState.ms1) if (e.tic > mx) mx = e.tic;
     rawState.tic = Float64Array.from(rawState.ms1, e => e.tic / mx * 100);
@@ -951,10 +977,30 @@ function analysePeaks(res, pre, p, raw, ui) {
       q.mono = q.monoFit.mono;
     }
     const nOK = peaks.filter(q => Number.isFinite(q.mono)).length;
+    envAll(peaks, ui, raw);
     note = nOK ? `Monoisotopic mass fitted for ${nOK} of ${peaks.length} peaks.` : `Monoisotopic fit not possible: ${peaks[0] && peaks[0].monoFit ? peaks[0].monoFit.reason : 'no peaks'} (raw peak FWHM ${R.fw0.toFixed(3)} at m/z ${R.mz0.toFixed(0)}).`;
     annotate(peaks, ui);
   }
   return { peaks, note };
+}
+// isotope-envelope check of the candidate assignments of every peak with a fitted monoisotopic mass
+function envAll(peaks, ui, raw) {
+  for (const q of peaks) q.env = null;
+  if (!ui.mono || !raw || !ui.seqAnnot || !ui.species.length) return;
+  const R = rawResolution(raw);
+  for (const q of peaks) {
+    const m = q.mod; if (!Number.isFinite(q.mono) || !m || !m.seq) continue;
+    const seen = new Set(), cands = [];
+    for (const h of [...(m.monoMatches || []), ...(m.monoAlts || []), ...m.matches, ...(m.alts || [])]) { if (!h.f || seen.has(h.text)) continue; seen.add(h.text); cands.push(h); if (cands.length >= 6) break; }
+    if (cands.length) { q.env = envelopeCheck(q, raw, R, ui.monoAn, cands, ui.monoTol); m.env = q.env; }
+  }
+}
+function renderEnv() {
+  const q = st.peaks[st.sel]; if (!q || !q.env) { $('envPanel').hidden = true; return; }
+  $('envPanel').hidden = false;
+  $('envTitle').textContent = `Isotope-envelope check · peak ${st.sel + 1} (${fmt(q.avg, 2)} Da)`;
+  $('envSum').textContent = `Result: ${q.env.summary}${q.env.shapeInfo ? '; ' + q.env.shapeInfo : ''}. Accuracy assumed ±${q.env.accPpm} ppm (2σ).`;
+  $('envBody').innerHTML = q.env.rows.map(r => `<tr><td class="l">${esc(r.text)}</td><td>${fmt(r.theo, 4)}</td><td>${fmt(r.fit, 4)}</td><td>${r.ppm >= 0 ? '+' : ''}${r.ppm.toFixed(1)}</td><td>${r.z.toFixed(1)}</td><td>${r.cos.toFixed(3)}</td><td><span class="tier ${r.verdict === 'consistent' ? 'c' : r.verdict === 'marginal' ? 't' : 'u'}">${r.verdict}</span></td></tr>`).join('') || '<tr><td colspan="7">No candidate with a formula.</td></tr>';
 }
 function annotate(peaks, ui) {
   for (const q of peaks) q.mod = null;
@@ -981,14 +1027,16 @@ function pick() {
   const out = analysePeaks(st.res, st.pre, st.params, st.raw, readUI());
   st.peaks = out.peaks; st.monoNote = out.note;
   st.sel = st.peaks.length ? st.peaks.reduce((bi, q, i, a) => q.height > a[bi].height ? i : bi, 0) : -1;
-  renderTable(); renderKpis(); renderZ(); renderComp(); renderCmp(); renderSpecies();
+  renderTable(); renderKpis(); renderZ(); renderEnv(); renderComp(); renderCmp(); renderSpecies();
 }
 function modText(md) {
   const fmtH = (h, mono) => `${h.text} (${h.err >= 0 ? '+' : ''}${mono ? h.err.toFixed(4) + ' Da, ' + (h.ppm >= 0 ? '+' : '') + h.ppm.toFixed(1) + ' ppm' : h.err.toFixed(2)})`;
   if (md.seq) {
-    const tierTxt = l => { const h = l[0]; if (!h) return ''; return h.tier === 'confident' ? 'Confident: ' : h.tier === 'tentative' ? (h.ambiguous ? 'Tentative (ambiguous): ' : 'Tentative: ') : 'Unassigned; closest candidates: '; };
+    const pT = h => h.p != null ? ` (p chance ${h.p < 0.01 ? '<0.01' : h.p.toFixed(2)})` : '';
+    const tierTxt = l => { const h = l[0]; if (!h) return ''; return h.tier === 'confident' ? `Confident${pT(h)}: ` : h.tier === 'tentative' ? `Tentative${h.ambiguous ? ', ambiguous' : h.chance ? ', could be chance' : ''}${pT(h)}: ` : `Unassigned${pT(h)}; closest candidates: `; };
     let t = md.matches.length ? tierTxt(md.matches) + md.matches.map(h => fmtH(h, false)).join('; ') : 'Unassigned: no species or modification within tolerance';
     if (md.monoMatches) t = (md.monoMatches.length ? 'Mono ' + tierTxt(md.monoMatches).toLowerCase() + md.monoMatches.map(h => fmtH(h, true)).join('; ') : 'Mono: no match within tolerance') + ' | Avg: ' + t;
+    if (md.env) t += ' | Envelope: ' + md.env.summary;
     return t;
   }
   if (md.isRef) return md.useTheo ? 'matches theoretical mass' : 'reference (tallest peak)';
@@ -996,13 +1044,13 @@ function modText(md) {
   return md.matches.map(h => fmtH(h, false)).join('; ');
 }
 function shortMod(md) { const h = (md.monoMatches && md.monoMatches[0]) || md.matches[0]; return h ? h.short || '' : ''; }
-function reassign() { if (!st.res) return; annotate(st.peaks, readUI()); renderTable(); drawMass(true); renderKpis(); renderComp(); renderSpecies(); }
+function reassign() { if (!st.res) return; const ui = readUI(); annotate(st.peaks, ui); envAll(st.peaks, ui, st.raw); renderEnv(); renderTable(); drawMass(true); renderKpis(); renderComp(); renderSpecies(); }
 for (const id of ['modOn', 'seqAnnot', 'modRef', 'modTol', 'modDepth', 'modTop', 'modCustom', 'modAnnot', 'monoTol']) $(id).addEventListener('change', reassign);
 $('modCats').addEventListener('change', reassign);
 for (const id of ['monoOn', 'monoAn']) $(id).addEventListener('change', () => { if (st.res) { pick(); drawMass(true); drawMz(true); setStatus(st.monoNote || 'Monoisotopic mode off.'); } });
 for (const id of ['figStyle', 'figLabel', 'showFit']) $(id).addEventListener('change', () => { drawMz(true); drawMass(true); });
 $('cmpMode').addEventListener('change', () => drawMass(true));
-function selectPeak(i) { st.sel = i; renderTable(); drawMass(true); drawMz(true); renderKpis(); renderZ(); }
+function selectPeak(i) { st.sel = i; renderTable(); drawMass(true); drawMz(true); renderKpis(); renderZ(); renderEnv(); }
 const sdTxt = q => q.zm && q.zm.n ? (q.zm.n > 1 ? fmt(q.zm.sd, 2) : '–') + ` (${q.zm.n})` : '–';
 const monoTxt = q => Number.isFinite(q.mono) ? fmt(q.mono, 4) + (q.monoFit.n > 1 ? ' ± ' + q.monoFit.sd.toFixed(4) : '') + ` (${q.monoFit.n})` : (q.monoFit ? q.monoFit.reason : '–');
 function renderTable() {
@@ -1176,7 +1224,7 @@ async function loadSession(sess, fname) {
   const sel = [...document.querySelectorAll('#ncaaSites select')]; (sess.inputs._ncaa || []).forEach((v, k) => { if (sel[k]) sel[k].value = v; });
   updateSeq();
   const sp = { mz: b64dec(sess.spectrum.mz, Float64Array), y: Float64Array.from(b64dec(sess.spectrum.y, Float32Array)) };
-  rawState.raw = null; rawState.file = null; $('ticPanel').hidden = true;
+  rawState.raw = null; rawState.file = null; $('ticPanel').hidden = true; $('featPanel').hidden = true;
   loadData(sp, sess.name);
   applyInputs(sess.inputs); updateSeq(); refreshDisp();
   if (sess.reference) cmp.ref = { name: sess.reference.name, mass: b64dec(sess.reference.mass, Float64Array), S100: Float64Array.from(b64dec(sess.reference.S100, Float32Array)), peaks: sess.reference.peaks };
@@ -1206,7 +1254,7 @@ function buildReport() {
   if (q && q.zm && q.zm.rows.length) rows.push(`<h2>Charge-state masses (peak ${st.sel + 1})</h2><table><tr><th>z</th><th>m/z centroid</th><th>Mass (Da)</th><th>Rel. intensity</th><th>Used</th></tr>${q.zm.rows.slice().sort((a, b) => a.z - b.z).map(r => `<tr><td>${r.z}</td><td>${r.mz.toFixed(4)}</td><td>${fmt(r.mass, 2)}</td><td>${(r.rel * 100).toFixed(0)}%</td><td>${r.weak ? 'weak' : r.out ? 'outlier' : 'yes'}</td></tr>`).join('')}</table>`);
   if (cmp.ref && cmp.rows) rows.push(`<h2>Comparison with ${e(cmp.ref.name)}</h2><table><tr><th>Current (Da)</th><th>Reference (Da)</th><th>Δ (Da)</th><th>Current %</th><th>Reference %</th></tr>${cmp.rows.map(r => `<tr><td>${Number.isFinite(r.cur) ? fmt(r.cur, 2) : 'absent'}</td><td>${Number.isFinite(r.ref) ? fmt(r.ref, 2) : 'absent'}</td><td>${Number.isFinite(r.d) ? r.d.toFixed(2) : '–'}</td><td>${r.cp.toFixed(1)}</td><td>${r.rp.toFixed(1)}</td></tr>`).join('')}</table>`);
   rows.push(`<h2>Parameters</h2><pre>${e(JSON.stringify(paramsObj(), null, 2))}</pre>`);
-  rows.push(`<h2>Notes</h2><div class="mut">Average masses from charge-smoothed Richardson–Lucy deconvolution; average mass = intensity-weighted centroid of the deconvolved peak; SD from independent per-charge-state centroids. Assignments from intact mass are hypotheses: isobaric alternatives cannot be distinguished without MS/MS or orthogonal data. Confidence: <b>confident</b> = at most two departures from the expected product in total, at most one common modification (Na, K, H₃PO₄, oxidation, (phospho)gluconoylation, fMet, β-ME), |error| ≤ half the tolerance, and no different species within 1 score unit; <b>tentative</b> = up to two departures (a non-common modification counts as two) within the tolerance, or a confident-grade match with a different species close behind; otherwise unassigned. Score = departures + modification penalty (common 1, other 2) + ½(error / (tol/2))².</div>`);
+  rows.push(`<h2>Notes</h2><div class="mut">Average masses from charge-smoothed Richardson–Lucy deconvolution; average mass = intensity-weighted centroid of the deconvolved peak; SD from independent per-charge-state centroids. Assignments from intact mass are hypotheses: isobaric alternatives cannot be distinguished without MS/MS or orthogonal data. Confidence: <b>confident</b> = at most two departures from the expected product in total, at most one common modification (Na, K, H₃PO₄, oxidation, (phospho)gluconoylation, fMet, β-ME), |error| ≤ half the tolerance, and no different species within 1 score unit; <b>tentative</b> = up to two departures (a non-common modification counts as two) within the tolerance, or a confident-grade match with a different species close behind; otherwise unassigned. Score = departures + modification penalty (common 1, other 2) + ½(error / (tol/2))². <b>p chance</b> = fraction of 200 decoy masses (spread over ±300 Da around the peak, excluding ±3 tolerances) that score at least as well when searched the same way; a confident call also requires p ≤ 0.05. q = Benjamini–Hochberg-adjusted p across the peaks. <b>Envelope</b> = isotope-envelope check of the candidates (monoisotopic mode with resolved isotopes).</div>`);
   rows.push(`<p class="mut" style="margin-top:28px;border-top:1px solid #ccc;padding-top:8px">Generated with ProMass + IPMA ${APP_VERSION} (${APP_DATE}), developed by ${e(APP_CREDIT)} · https://github.com/elwy-abdelkader/promass_ipma</p>`);
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Intact protein MS report · ${e(st.name || '')}</title><style>${css}</style></head><body>${rows.join('\n')}</body></html>`;
 }
@@ -1214,6 +1262,146 @@ $('reportBtn').addEventListener('click', () => { if (!st.res) return note('Run a
 
 // ---------- batch ----------
 const batch = { files: [], rows: [], stop: false, running: false };
+// ---- LC feature finding ----
+const feat = { list: [], segs: [], sel: -1, stop: false, running: false };
+const eicP = new Plot($('eicPlot'), { id: 'eic', empty: 'Run feature finding' });
+$('featStop').addEventListener('click', () => { feat.stop = true; });
+$('featRun').addEventListener('click', async () => {
+  if (feat.running || !rawState.raw || !rawState.ms1.length) return setStatus('Open a .raw file first.', true);
+  const { p: p0, errs } = readParams(); if (errs.length) return setStatus(errs.join(' '), true);
+  const ms1a = rawState.ms1, dtScan = ms1a.length > 1 ? (ms1a[ms1a.length - 1].rt - ms1a[0].rt) / (ms1a.length - 1) : 0.02;
+  let segW = +$('featSeg').value;
+  if (!(segW > 0)) { const w = autoWindow(ms1a); segW = Math.max(3 * dtScan, (w[1] - w[0]) / 3); }
+  const thr = (+$('featTic').value || 0) / 100, iters = Math.max(5, Math.round(+$('featIter').value || 40));
+  const ms1 = rawState.ms1, tic = ms1.map(e => e.tic), tmin = Math.min(...tic), tmax = Math.max(...tic);
+  const keep = ms1.filter(e => (e.tic - tmin) / ((tmax - tmin) || 1) >= thr);
+  if (!keep.length) return setStatus('No scans above the TIC threshold.', true);
+  // segments: consecutive kept scans, cut every segW minutes
+  const segs = []; let cur = null;
+  for (const e of keep) {
+    if (!cur || e.rt - cur.rt0 >= segW || e.rt - cur.last > 3 * segW) { cur = { scans: [], rt0: e.rt, last: e.rt }; segs.push(cur); }
+    cur.scans.push(e); cur.last = e.rt;
+  }
+  feat.running = true; feat.stop = false; $('featRun').disabled = true; $('featStop').disabled = false;
+  const ui = readUI(), t0 = performance.now();
+  try {
+    // pre-processing chosen once, on the segment with the highest TIC
+    const top = segs.reduce((a, g) => g.scans.reduce((x, e) => x + e.tic, 0) > a.scans.reduce((x, e) => x + e.tic, 0) ? g : a, segs[0]);
+    const pr = prepFor(await averageScans(rawState.raw, top.scans.map(e => e.scan)));
+    const p = { ...p0, iters, fwhm: pr.fwhm, massStep: Math.max(p0.massStep, 1), gridStep: Math.max(pr.native, pr.fwhm / 6) };
+    const pre0 = { mzMin: 0, mzMax: 0, step: p.gridStep, smoothFWHM: pr.smooth, baselineWidth: +$('base').value || 0 };
+    const out = [];
+    for (let si = 0; si < segs.length && !feat.stop; si++) {
+      const g = segs[si], sp = await averageScans(rawState.raw, g.scans.map(e => e.scan));
+      const r = await deconvolve(sp, p, pre0, (d, n) => { $('prog').style.width = ((si + d / n) / segs.length * 100).toFixed(1) + '%'; setStatus(`Features: segment ${si + 1} / ${segs.length} (RT ${g.rt0.toFixed(2)}), iteration ${d} / ${n}`); }, () => feat.stop);
+      const pk = pickPeaks(r.res.mass, r.res.S, { thresh: Math.max(0.02, ui.thr / 2), window: Math.max(ui.win || 10, 5 * p.massStep), frac: ui.frac });
+      const rt1 = g.last, dur = Math.max(rt1 - g.rt0, 1e-3) + (g.scans.length > 1 ? (rt1 - g.rt0) / (g.scans.length - 1) : 0.01);
+      out.push({ rt: (g.rt0 + rt1) / 2, rt0: g.rt0, rt1, dur, n: g.scans.length, r2: r.res.r2, peaks: pk.map(q => ({ avg: q.avg, area: q.area, flag: q.flag })) });
+    }
+    let fl = linkFeatures(out, +$('featTol').value || 2);
+    let cand = fl.filter(f => !f.artefact && f.n >= (out.length > 3 ? 2 : 1)).slice(0, 15);
+    // extracted-ion chromatograms from the raw scans: sum over each feature's charge states,
+    // minus the local background (lower of the two flanking windows)
+    if (!feat.stop && cand.length) {
+      const r0 = Math.min(...out.map(g => g.rt0)) - 0.5, r1 = Math.max(...out.map(g => g.rt1)) + 0.5;
+      const scans = ms1.filter(e => e.rt >= r0 && e.rt <= r1), w = Math.max(0.2, pr.fwhm);
+      // charge states of each feature, dropping any whose window overlaps a charge state of a stronger
+      // co-eluting feature (otherwise a weak feature's XIC just traces the strong one)
+      const lowMz = Math.max(...scans.map(e => e.low || 0)) + 1.5, highMz = Math.min(...scans.map(e => e.high || Infinity)) - 1.5;
+      const mzOf = f => { const a = []; for (let z = p.zMin; z <= p.zMax; z++) { const mz = (f.mass + z * 1.007276) / z; if (mz >= lowMz && mz <= highMz) a.push(mz); } return a; };
+      const all = cand.map(mzOf);
+      const zl = cand.map((f, fi) => all[fi].filter(mz => !cand.some((g, gi) => gi !== fi && g.total > f.total && f.rtStart <= g.rtEnd + 0.5 && g.rtStart <= f.rtEnd + 0.5 && all[gi].some(m2 => Math.abs(m2 - mz) < w))));
+      cand.forEach((f, fi) => { f.nz = zl[fi].length; });
+      for (const f of cand) f.xic = { rt: new Float64Array(scans.length), y: new Float64Array(scans.length) };
+      for (let k = 0; k < scans.length && !feat.stop; k++) {
+        if (k % 5 === 0) { setStatus(`Features: extracting ion chromatograms, scan ${k + 1} / ${scans.length}`); $('prog').style.width = (k / scans.length * 100).toFixed(0) + '%'; }
+        const sp = await averageScans(rawState.raw, [scans[k].scan]), X = sp.mz, Yv = sp.y;
+        const sumIn = (a, b) => { let t = 0, n = 0; for (let i = lbArr(X, a), j = lbArr(X, b); i < j; i++) { t += Yv[i]; n++; } return [t, n]; };
+        cand.forEach((f, fi) => {
+          let sig = 0;
+          for (const mz of zl[fi]) { if (mz - w - 1 < X[0] || mz + w + 1 > X[X.length - 1]) continue;
+            const [a, na] = sumIn(mz - w / 2, mz + w / 2), [l, nl] = sumIn(mz - w / 2 - 0.6, mz - w / 2 - 0.2), [r, nr] = sumIn(mz + w / 2 + 0.2, mz + w / 2 + 0.6);
+            const bg = Math.min(nl ? l / nl : Infinity, nr ? r / nr : Infinity); sig += Math.max(0, a - (Number.isFinite(bg) ? bg * na : 0)); }
+          f.xic.rt[k] = scans[k].rt; f.xic.y[k] = sig;
+        });
+      }
+      for (const f of cand) {
+        if (f.nz < 3) { f.xic = null; continue; } // too few clean charge states: keep the deconvolution profile
+        const y = f.xic.y, n = y.length, sm = Float64Array.from(y, (v, i) => (y[Math.max(0, i - 1)] + v + y[Math.min(n - 1, i + 1)]) / 3);
+        let k = 0; for (let i = 1; i < n; i++) if (sm[i] > sm[k]) k = i;
+        let l = k, r = k; while (l > 0 && sm[l - 1] >= sm[k] / 2) l--; while (r < n - 1 && sm[r + 1] >= sm[k] / 2) r++;
+        const out_ = []; for (let i = 0; i < n; i++) if (i < l - 2 || i > r + 2) out_.push(sm[i]);
+        const med = out_.length ? median(out_) : 0, mad = out_.length ? 1.4826 * median(out_.map(v => Math.abs(v - med))) : 0;
+        f.snr = (sm[k] - med) / (mad || (sm[k] * 1e-3) || 1);
+        f.apexRT = f.xic.rt[k]; f.win = [f.xic.rt[l], f.xic.rt[r]];
+        let a = 0; for (let i = l; i <= r; i++) a += Math.max(0, sm[i] - med) * (i < n - 1 ? f.xic.rt[i + 1] - f.xic.rt[i] : 0); f.xicArea = a;
+      }
+      const tx = cand.reduce((a, f) => a + (f.xicArea || 0), 0); for (const f of cand) f.pctX = tx > 0 && f.xic ? f.xicArea / tx * 100 : NaN;
+    }
+    const minPct = +$('featMin').value || 0;
+    feat.all = fl; feat.list = cand.filter(f => (Number.isFinite(f.pctX) ? f.pctX : f.pct) >= minPct && !(f.snr < 3)).sort((a, b) => (Number.isFinite(b.pctX) ? b.pctX : -1) - (Number.isFinite(a.pctX) ? a.pctX : -1) || b.total - a.total);
+    // annotate feature masses with the sequence species
+    if (ui.modOn && ui.seqAnnot && ui.species.length) {
+      const mods = ui.mods.filter(m => !DUPN.has(m.n)), qs = feat.list.map(f => ({ avg: f.mass }));
+      const res = annotateWithSpecies(qs, ui.species, mods, { tol: Math.max(ui.tol, 1), depth: ui.depth, topN: 2 });
+      feat.list.forEach((f, i) => { f.match = res[i].matches[0] || null; f.p = res[i].p; });
+    }
+    feat.segs = out; feat.sel = feat.list.length ? 0 : -1;
+    $('featPanel').hidden = false; renderFeat();
+    setStatus(`${feat.stop ? 'Stopped. ' : ''}${feat.list.length} features from ${out.length} segments (${segs.reduce((a, g) => a + g.scans.length, 0)} scans) in ${((performance.now() - t0) / 1000).toFixed(1)} s. ${fl.length - feat.list.length} weaker (S/N < 3 or below the reporting threshold), single-segment or harmonic features hidden.`);
+  } catch (e) { setStatus(e.message || String(e), true); }
+  feat.running = false; $('featRun').disabled = false; $('featStop').disabled = true; $('prog').style.width = '0%';
+});
+function featColor(i) { return ['#00a862', '#2563eb', '#d97706', '#9333ea', '#dc2626', '#0891b2', '#65a30d', '#db2777'][i % 8]; }
+function featMapSVG(w, h, P, ex) {
+  const L = feat.list, m = { l: 64, r: 16, t: 14, b: 42 }, pw = w - m.l - m.r, ph = h - m.t - m.b;
+  let s = ex ? `<rect width="${w}" height="${h}" fill="#fff"/>` : '';
+  if (!L.length) return s + `<text x="${w / 2}" y="${h / 2}" text-anchor="middle" fill="${P.mut}" font-family="${P.font}">No features above the reporting threshold</text>`;
+  const rts = feat.segs.map(g => g.rt), r0 = Math.min(...feat.segs.map(g => g.rt0)), r1 = Math.max(...feat.segs.map(g => g.rt1));
+  const ms = L.map(f => f.mass), pad = Math.max(50, (Math.max(...ms) - Math.min(...ms)) * 0.08), m0 = Math.min(...ms) - pad, m1 = Math.max(...ms) + pad;
+  const X = v => m.l + (v - r0) / ((r1 - r0) || 1) * pw, Y = v => m.t + ph - (v - m0) / ((m1 - m0) || 1) * ph;
+  const xt = niceTicks(r0, r1, Math.max(3, Math.floor(pw / 90))), yt = niceTicks(m0, m1, 6), ab = f => f.xic ? f.xicArea : 0, mxT0 = Math.max(...L.map(ab)), mxT = mxT0 || 1;
+  s += `<g font-family="${P.font}" font-size="11" fill="${P.mut}">`;
+  for (const v of yt.ticks) s += `<line x1="${m.l}" x2="${m.l + pw}" y1="${Y(v)}" y2="${Y(v)}" stroke="${P.line}" stroke-width="0.6"/><text x="${m.l - 6}" y="${Y(v) + 3.5}" text-anchor="end">${plainTick(v, yt.step)}</text>`;
+  for (const v of xt.ticks) s += `<line x1="${X(v)}" x2="${X(v)}" y1="${m.t + ph}" y2="${m.t + ph + 4}" stroke="${P.mut}"/><text x="${X(v)}" y="${m.t + ph + 16}" text-anchor="middle">${plainTick(v, xt.step)}</text>`;
+  s += `<text x="${m.l + pw / 2}" y="${h - 6}" text-anchor="middle" font-size="12">Retention time (min)</text><text transform="translate(13 ${m.t + ph / 2}) rotate(-90)" text-anchor="middle" font-size="12">Mass (Da)</text></g>`;
+  L.forEach((f, i) => {
+    const c = featColor(i), sel = i === feat.sel;
+    const wl = f.xic ? f.win : [f.rtStart, f.rtEnd];
+    s += `<line x1="${X(wl[0])}" x2="${X(wl[1])}" y1="${Y(f.mass)}" y2="${Y(f.mass)}" stroke="${c}" stroke-width="${sel ? 3 : 1.5}" opacity="0.7"${f.xic ? '' : ' stroke-dasharray="4 3"'}/>`;
+    s += `<circle data-f="${i}" cx="${X(f.apexRT)}" cy="${Y(f.mass)}" r="${(f.xic ? 3 + 11 * Math.sqrt(ab(f) / mxT) : 3).toFixed(1)}" fill="${c}" fill-opacity="${sel ? 0.9 : 0.55}" stroke="${sel ? P.ink : c}" stroke-width="${sel ? 2 : 1}"/>`;
+    s += `<text x="${X(f.apexRT) + 8 + (f.xic ? 11 * Math.sqrt(ab(f) / mxT) : 0)}" y="${Y(f.mass) + 4}" font-family="${P.font}" font-size="11" fill="${P.ink}">${i + 1}: ${fmt(f.mass, 1)}</text>`;
+  });
+  return s + `<rect x="${m.l}" y="${m.t}" width="${pw}" height="${ph}" fill="none" stroke="${P.line}"/>`;
+}
+function renderFeat() {
+  const svg = $('featMap'), w = svg.clientWidth || 800, h = svg.clientHeight || 300, P = pal(false);
+  svg.setAttribute('viewBox', `0 0 ${w} ${h}`); svg.innerHTML = featMapSVG(w, h, P, false);
+  const L = feat.list, exp = seqState.species[0];
+  $('featInfo').textContent = L.length ? `${L.length} features. Circle area ∝ integrated extracted-ion chromatogram (XIC: the feature's charge states summed, local background subtracted); the solid line is the XIC half-height elution window. Charge states that overlap a stronger co-eluting feature are left out of the XIC; a feature with fewer than 3 clean charge states has no XIC (small circle, dashed line = RT range where deconvolution found it, % from deconvolved intensity). Masses come from quick 1 Da-bin deconvolutions (about ±0.5 Da); analyse a feature for its final mass.` : 'No features.';
+  $('featBody').innerHTML = L.map((f, i) => { const h = f.match; return `<tr data-f="${i}" class="${i === feat.sel ? 'sel' : ''}"><td><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${featColor(i)}"></span> ${i + 1}</td><td><b>${fmt(f.mass, 2)}</b></td><td>${f.n > 1 ? f.massSD.toFixed(2) : '–'}</td><td>${f.apexRT.toFixed(2)}</td><td>${f.win[0].toFixed(2)}–${f.win[1].toFixed(2)}</td><td>${f.n}</td><td>${Number.isFinite(f.pctX) ? f.pctX.toFixed(1) : f.pct.toFixed(1)}</td><td>${f.xic && Number.isFinite(f.snr) ? f.snr.toFixed(0) + ` (${f.nz})` : '– (' + (f.nz ?? 0) + ')'}</td><td>${exp ? (f.mass - exp.mass >= 0 ? '+' : '') + (f.mass - exp.mass).toFixed(2) : '–'}</td><td class="a">${h ? `<span class="tier ${h.tier[0]}">${h.tier}</span> ${esc(h.short || h.text)} (${h.err >= 0 ? '+' : ''}${h.err.toFixed(2)})` : (exp ? 'unassigned' : '–')}</td></tr>`; }).join('');
+  $('featAnalyse').disabled = feat.sel < 0;
+  // elution profiles (deconvolved intensity per segment), TIC behind on its own scale
+  const ser = [{ x: rawState.rt, y: rawState.tic, c: 'mut', w: 0.8, ownScale: true }];
+  const ymx = Math.max(1e-30, ...L.filter(f => f.xic).map(f => Math.max(...f.xic.y)));
+  L.slice(0, 8).forEach((f, i) => { if (f.xic) ser.push({ x: f.xic.rt, y: Float64Array.from(f.xic.y, v => v / ymx * 100), col: featColor(i), w: i === feat.sel ? 2.4 : 1.2 }); });
+  const xr = L.filter(f => f.xic).map(f => f.xic.rt), r0 = xr.length ? Math.min(...xr.map(a => a[0])) : Math.min(...feat.segs.map(g => g.rt0)), r1 = xr.length ? Math.max(...xr.map(a => a[a.length - 1])) : Math.max(...feat.segs.map(g => g.rt1));
+  eicP.set({ series: ser, regions: feat.sel >= 0 ? [{ x0: L[feat.sel].win[0], x1: L[feat.sel].win[1], c: 'acc2' }] : [], xmin: r0, xmax: r1, xlabel: 'Retention time (min)', ylabel: 'XIC (% of max)', xname: 'RT', xdec: 2 });
+}
+function selectFeat(i) {
+  feat.sel = i; const f = feat.list[i]; if (!f) return;
+  $('rt0').value = f.win[0].toFixed(2); $('rt1').value = f.win[1].toFixed(2); rtUpdate(); renderFeat();
+}
+$('featMap').addEventListener('click', e => { const c = e.target.closest('[data-f]'); if (c) selectFeat(+c.dataset.f); });
+$('featBody').addEventListener('click', e => { const r = e.target.closest('tr[data-f]'); if (r) selectFeat(+r.dataset.f); });
+$('featAnalyse').addEventListener('click', async () => { const f = feat.list[feat.sel]; if (!f) return; selectFeat(feat.sel); $('rtAvg').click(); await new Promise(r => setTimeout(r, 50)); for (let i = 0; i < 400 && !st.raw; i++) await tick(); setTimeout(() => $('runBtn').click(), 80); });
+$('featCsv').addEventListener('click', () => {
+  const rows = [['feature', 'mass_Da', 'mass_sd_Da', 'rt_apex_min', 'window_start_min', 'window_end_min', 'rt_first_min', 'rt_last_min', 'segments', 'pct_total_xic', 'snr', 'assignment', 'confidence', 'error_Da', 'p_chance']];
+  feat.list.forEach((f, i) => rows.push([i + 1, f.mass.toFixed(3), f.massSD.toFixed(3), f.apexRT.toFixed(3), f.win[0].toFixed(3), f.win[1].toFixed(3), f.rtStart.toFixed(3), f.rtEnd.toFixed(3), f.n, Number.isFinite(f.pctX) ? f.pctX.toFixed(2) : f.pct.toFixed(2), Number.isFinite(f.snr) ? f.snr.toFixed(1) : '', '"' + (f.match ? f.match.text : '') + '"', f.match ? f.match.tier : '', f.match ? f.match.err.toFixed(3) : '', f.p != null ? f.p.toFixed(3) : '']));
+  save((rawState.file ? rawState.file.name.replace(/\.raw$/i, '') : 'run') + '_features.csv', rows.map(r => r.join(',')).join('\n'));
+});
+$('featSvg').addEventListener('click', () => { const w = 900, h = 420; save((rawState.file ? rawState.file.name.replace(/\.raw$/i, '') : 'run') + '_features.svg', `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${featMapSVG(w, h, { ...pal(false), ink: '#000', mut: '#444', line: '#ccc', font: 'Arial, Helvetica, sans-serif' }, true)}</svg>`); });
+new ResizeObserver(() => { if (!$('featPanel').hidden) renderFeat(); }).observe($('featMap'));
 function ms1Of(raw, prm) {
   const ms1 = raw.index.filter((e, i) => { const p = prm[i]; const ms = p ? p['Master Scan Number'] : undefined; return !(typeof ms === 'number' && ms > 0); });
   const key = e => e.low.toFixed(1) + '-' + e.high.toFixed(1), cnt = {};

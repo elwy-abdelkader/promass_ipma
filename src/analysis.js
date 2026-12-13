@@ -76,6 +76,83 @@ function fitMono(q, raw, R, formula, analyzer, charges) {
   return { mono: s.mean, sd: s.sd, n: s.n, per, src, formula: f };
 }
 
+// LC feature linking. segs: [{rt, rt0, rt1, dur, peaks:[{avg, area, flag}]}] in RT order. A peak joins
+// the open feature with the nearest mass within tolDa that was seen in one of the previous maxGap+1
+// segments; otherwise it starts a new feature. Feature mass = area-weighted mean over its segments;
+// total = Σ area × segment duration; RT apex, start and end from its elution profile.
+function linkFeatures(segs, tolDa = 2, maxGap = 1) {
+  const feats = [];
+  segs.forEach((sg, si) => {
+    const open = feats.filter(f => si - f.last <= maxGap + 1), used = new Set();
+    for (const q of sg.peaks.slice().sort((a, b) => b.area - a.area)) {
+      let best = null, bd = tolDa;
+      for (const f of open) { if (used.has(f)) continue; const d = Math.abs(f.mass - q.avg); if (d <= bd) { bd = d; best = f; } }
+      if (!best) { best = { pts: [], mass: q.avg, last: si, harm: 0 }; feats.push(best); }
+      used.add(best);
+      best.pts.push({ rt: sg.rt, rt0: sg.rt0, rt1: sg.rt1, mass: q.avg, area: q.area, a: q.area * sg.dur, seg: si });
+      if (/harmonic/.test(q.flag || '')) best.harm++;
+      let w = 0, m = 0; for (const p of best.pts) { w += p.a; m += p.mass * p.a; } best.mass = m / w; best.last = si;
+    }
+  });
+  // merge features within 2·tolDa whose segments never overlap (one species whose mass wobbled
+  // between segments); features seen together in the same segment are distinct species
+  for (let changed = true; changed;) {
+    changed = false;
+    for (let i = 0; i < feats.length && !changed; i++) for (let j = i + 1; j < feats.length && !changed; j++) {
+      const A = feats[i], B = feats[j]; if (Math.abs(A.mass - B.mass) > 2 * tolDa) continue;
+      const sa = new Set(A.pts.map(p => p.seg)); if (B.pts.some(p => sa.has(p.seg))) continue;
+      A.pts = A.pts.concat(B.pts).sort((x, y) => x.seg - y.seg); A.harm += B.harm;
+      let w = 0, m = 0; for (const p of A.pts) { w += p.a; m += p.mass * p.a; } A.mass = m / w;
+      feats.splice(j, 1); changed = true;
+    }
+  }
+  for (const f of feats) {
+    f.total = f.pts.reduce((a, p) => a + p.a, 0);
+    const ap = f.pts.reduce((a, p) => p.area > a.area ? p : a, f.pts[0]);
+    f.apexRT = ap.rt; f.rtStart = f.pts[0].rt0; f.rtEnd = f.pts[f.pts.length - 1].rt1; f.n = f.pts.length;
+    // half-height window of the elution profile (at least the apex segment)
+    let l = f.pts.indexOf(ap), r = l; while (l > 0 && f.pts[l - 1].area >= ap.area / 2) l--; while (r < f.pts.length - 1 && f.pts[r + 1].area >= ap.area / 2) r++;
+    f.win = [f.pts[l].rt0, f.pts[r].rt1];
+    const ms = f.pts.map(p => p.mass), mu = ms.reduce((a, v) => a + v, 0) / ms.length;
+    f.massSD = ms.length > 1 ? Math.sqrt(ms.reduce((a, v) => a + (v - mu) ** 2, 0) / (ms.length - 1)) : 0;
+  }
+  const tot = feats.reduce((a, f) => a + f.total, 0);
+  for (const f of feats) f.pct = f.total / tot * 100;
+  // a feature at ~M/2 or ~2M of a stronger co-eluting feature, mostly flagged as harmonic, is an artefact
+  for (const f of feats) {
+    f.artefact = feats.some(g => g !== f && g.total > f.total && Math.abs(g.apexRT - f.apexRT) <= Math.max(0.3, (f.rtEnd - f.rtStart) / 2) &&
+      [0.5, 2, 1 / 3, 1.5, 2 / 3].some(r => Math.abs(f.mass - g.mass * r) <= Math.max(tolDa, 2e-4 * f.mass))) && f.harm >= f.n / 2;
+  }
+  return feats.sort((a, b) => b.total - a.total);
+}
+
+// Isotope-envelope check of candidate assignments (resolved data only). Each candidate's own isotope
+// pattern is fitted to the raw charge states (fitMono), giving the monoisotopic mass the data imply
+// for that formula; compared with the candidate's theoretical monoisotopic mass this gives a ppm
+// error. sigma = instrument accuracy (accPpm, taken as 2σ) combined with the fit's standard error.
+// z > 3 → excluded; z ≤ 2 → consistent. The shape (mean cosine) is reported but distinguishes
+// formulas only when they differ by heavy atoms or isotope labels.
+function envelopeCheck(q, raw, R, analyzer, cands, accPpm) {
+  const rows = [];
+  for (const h of cands) {
+    if (!h.f) continue;
+    const fm = fitMono(q, raw, R, h.f, analyzer, q.charges); if (!Number.isFinite(fm.mono)) continue;
+    const theo = fMono(h.f), d = (fm.mono - theo) / theo * 1e6, se = fm.n > 1 ? fm.sd / Math.sqrt(fm.n) / theo * 1e6 : 0;
+    const ok = fm.per.filter(p => p.ok && !p.out), cos = ok.reduce((a, p) => a + p.cos, 0) / Math.max(1, ok.length);
+    const sig = Math.sqrt((accPpm / 2) ** 2 + se * se), z = Math.abs(d) / sig;
+    rows.push({ h, text: h.text, short: h.short, theo, fit: fm.mono, ppm: d, se, cos, n: fm.n, z, verdict: z > 3 ? 'excluded' : z <= 2 ? 'consistent' : 'marginal' });
+  }
+  rows.sort((a, b) => a.z - b.z);
+  const cons = rows.filter(r => r.verdict === 'consistent');
+  let summary;
+  if (!rows.length) summary = 'no candidate could be fitted';
+  else if (!cons.length) summary = 'no candidate is consistent with the envelope (all > 2σ)';
+  else if (cons.length === 1) summary = `only "${cons[0].short || cons[0].text}" is consistent (${cons[0].ppm >= 0 ? '+' : ''}${cons[0].ppm.toFixed(1)} ppm)`;
+  else { const sp = new Set(cons.map(r => r.h.sp)), dd = Math.max(...cons.map(r => r.theo)) - Math.min(...cons.map(r => r.theo)); summary = `${cons.length} candidates are consistent and cannot be told apart by the envelope (${dd.toFixed(4)} Da = ${(dd / cons[0].theo * 1e6).toFixed(1)} ppm apart${sp.size === 1 ? '; same species, different modification' : ''})`; }
+  const cs = rows.map(r => r.cos), shapeInfo = rows.length > 1 && Math.max(...cs) - Math.min(...cs) < 0.01 ? 'shapes indistinguishable' : '';
+  return { rows, summary, shapeInfo, accPpm };
+}
+
 // Composition from peak areas, grouped by the top assignment's species attributes.
 // Composition from peak areas. Only peaks whose best assignment is confident are counted (tentative
 // ones too if opts.tentative); the rest go to "unassigned / ambiguous". Peaks flagged as harmonics are
@@ -138,4 +215,4 @@ function makeZip(files) {
 function b64enc(ta) { const u8 = new Uint8Array(ta.buffer, ta.byteOffset, ta.byteLength); let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
 function b64dec(str, Type) { const bin = atob(str), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); return new Type(u8.buffer); }
 
-if (typeof module !== 'undefined') module.exports = { median, meanSD, chargeMasses, rawResolution, fwhmAt, fitMono, composition, makeZip };
+if (typeof module !== 'undefined') module.exports = { linkFeatures, envelopeCheck, median, meanSD, chargeMasses, rawResolution, fwhmAt, fitMono, composition, makeZip };
