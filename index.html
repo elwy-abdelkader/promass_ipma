@@ -341,8 +341,10 @@ tbody tr{cursor:pointer}
 </footer>
 
 <script>
-const APP_VERSION = 'v1.5.0', APP_DATE = '2026-12-13', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
+const APP_VERSION = 'v1.6.0', APP_DATE = '2026-12-13', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
 document.getElementById('appVer').textContent = `Version ${APP_VERSION} (${APP_DATE})`;
+</script>
+<script id="coreScript">
 // ===== Data and functions from ProMass2 (elwy-abdelkader/ProMass2) =====
 const RES = {
   A:71.079,C:103.139,D:115.088,E:129.115,F:147.177,G:57.052,H:137.142,
@@ -2546,7 +2548,64 @@ function readParams() {
 }
 const tick = () => new Promise(r => setTimeout(r, 0));
 // core deconvolution of a spectrum (shared by single runs, sessions and batch)
-async function deconvolve(sp, p, pre0, onIter, shouldStop = () => st.stop) {
+// ---- deconvolution in a background thread (Web Worker) ----
+// The worker is built from this page's own core script (no extra file), runs preprocessing and the
+// engine, reports progress and honours Stop. If workers are unavailable (e.g. a sandbox blocks blob
+// URLs) the same code runs on the page, in short chunks.
+const WORKER_SRC = `
+let stopFlag = false;
+onmessage = async e => {
+  const m = e.data;
+  if (m.cmd === 'stop') { stopFlag = true; return; }
+  if (m.cmd !== 'run') return;
+  stopFlag = false;
+  try {
+    const pre = preprocess(m.mz, m.y, m.pre0), p = m.p;
+    const eng = createEngine(pre.x, pre.y, p);
+    if (!eng.work) { postMessage({ id: m.id, error: 'NOWORK' }); return; }
+    const t0 = performance.now(); let done = 0, chunk = 1, last = 0, stopped = false;
+    while (done < p.iters) {
+      if (stopFlag) { stopped = true; break; }
+      const a = performance.now(), n = Math.min(chunk, p.iters - done); eng.step(n); done += n;
+      chunk = Math.max(1, Math.round(n * 150 / Math.max(performance.now() - a, 1)));
+      const now = performance.now();
+      if (now - last > 80 || done === p.iters) { last = now; postMessage({ id: m.id, progress: [done, p.iters, (now - t0) / done * (p.iters - done) / 1000, eng.B, eng.Z] }); }
+      await new Promise(r => setTimeout(r, 0)); // lets a Stop message in
+    }
+    const res = eng.result(), time = (performance.now() - t0) / 1000;
+    postMessage({ id: m.id, done: { pre, res, stopped, time, B: eng.B, Z: eng.Z } }, [res.mass.buffer, res.S.buffer, res.yhat.buffer, res.F.buffer]);
+  } catch (err) { postMessage({ id: m.id, error: String(err && err.message || err) }); }
+};`;
+const bg = { worker: null, failed: false, seq: 0, chain: Promise.resolve() };
+function bgWorker() {
+  if (bg.worker || bg.failed) return bg.worker;
+  try {
+    const src = document.getElementById('coreScript').textContent + '\n' + WORKER_SRC;
+    bg.worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+    bg.worker.onerror = ev => { ev.preventDefault && ev.preventDefault(); };
+  } catch (e) { bg.failed = true; bg.worker = null; }
+  return bg.worker;
+}
+function deconvolveInWorker(sp, p, pre0, onIter, shouldStop) {
+  const w = bgWorker(); if (!w) return null;
+  const id = ++bg.seq;
+  return new Promise((resolve, reject) => {
+    let stopSent = false, started = false;
+    const timer = setInterval(() => { if (!stopSent && shouldStop()) { stopSent = true; w.postMessage({ cmd: 'stop' }); } }, 100);
+    const fail = err => { clearInterval(timer); w.removeEventListener('message', on); w.removeEventListener('error', onErr); reject(err); };
+    const onErr = ev => { if (!started) { bg.failed = true; try { w.terminate(); } catch (e) {} bg.worker = null; fail(new Error('WORKERFAIL')); } else fail(new Error(ev.message || 'Worker error')); };
+    const on = ev => {
+      const m = ev.data; if (m.id !== id) return; started = true;
+      if (m.progress) { const [d, n, eta, B, Z] = m.progress; onIter && onIter(d, n, eta, { B, Z }); return; }
+      clearInterval(timer); w.removeEventListener('message', on); w.removeEventListener('error', onErr);
+      if (m.error) return reject(new Error(m.error === 'NOWORK' ? 'No charge state of any mass in range lands inside the m/z window. Check the mass and charge ranges.' : m.error));
+      const d = m.done; resolve({ pre: d.pre, res: d.res, stopped: d.stopped, time: d.time, eng: { B: d.B, Z: d.Z }, worker: true });
+    };
+    w.addEventListener('message', on); w.addEventListener('error', onErr);
+    w.postMessage({ cmd: 'run', id, mz: sp.mz, y: sp.y, p, pre0 });
+  });
+}
+async function deconvolveHere(sp, p, pre0, onIter, shouldStop) {
   const pre = preprocess(sp.mz, sp.y, pre0);
   const eng = createEngine(pre.x, pre.y, p);
   if (!eng.work) throw new Error('No charge state of any mass in range lands inside the m/z window. Check the mass and charge ranges.');
@@ -2559,7 +2618,17 @@ async function deconvolve(sp, p, pre0, onIter, shouldStop = () => st.stop) {
     await tick();
   }
   const res = eng.result();
-  return { pre, res, stopped, time: (performance.now() - t0) / 1000, eng };
+  return { pre, res, stopped, time: (performance.now() - t0) / 1000, eng, worker: false };
+}
+// one deconvolution at a time (runs, batch and feature finding share the worker)
+function deconvolve(sp, p, pre0, onIter, shouldStop = () => st.stop) {
+  const job = bg.chain.then(async () => {
+    if (!bgWorker()) return deconvolveHere(sp, p, pre0, onIter, shouldStop);
+    try { return await deconvolveInWorker(sp, p, pre0, onIter, shouldStop); }
+    catch (e) { if (e.message === 'WORKERFAIL') return deconvolveHere(sp, p, pre0, onIter, shouldStop); throw e; }
+  });
+  bg.chain = job.catch(() => {});
+  return job;
 }
 async function runDeconv() {
   if (st.running || !st.raw) return;
@@ -2580,7 +2649,7 @@ async function runDeconv() {
     mapState.x0 = r.mass[0]; mapState.x1 = r.mass[r.mass.length - 1];
     pick(); massP.d = null; drawMass(false); drawMz(true); renderMap();
     if (!out.stopped && $('ladRemember').checked && st.ladder) { const ok = st.ladder.steps.filter(t => t.n >= 2 || t.chain); if (ok.length) { libSave(libMerge(libLoad(), ok, st.name || '', Math.max(readUI().tol, 0.5))); renderLib(); } }
-    setStatus(`${out.stopped ? 'Stopped' : 'Done'} after ${r.iter} iterations in ${st.time.toFixed(1)} s. Fit R² = ${r.r2.toFixed(4)}.` + (st.monoNote ? ' ' + st.monoNote : ''));
+    setStatus(`${out.stopped ? 'Stopped' : 'Done'} after ${r.iter} iterations in ${st.time.toFixed(1)} s${out.worker ? '' : ' (on the page; background thread unavailable)'}. Fit R² = ${r.r2.toFixed(4)}.` + (st.monoNote ? ' ' + st.monoNote : ''));
   } catch (e) { setStatus(e.message || String(e), true); }
   st.running = false; $('runBtn').disabled = false; $('stopBtn').disabled = true; $('prog').style.width = '0%';
 }
