@@ -235,7 +235,7 @@ tbody tr{cursor:pointer}
     <details id="featDet"><summary>Find all species across the run (LC features)</summary>
       <div class="rtrow">
         <label>Segment (min)<input type="text" id="featSeg" value="auto" title="auto = a third of the main TIC peak's width, at least 3 scans"></label>
-        <label>TIC above (% of range)<input type="number" id="featTic" value="5" min="0" max="100" step="1"></label>
+        <label title="Only scans whose TIC is above the run's baseline (median + 5 MAD) and above this % of the TIC range are used">TIC above (% of range)<input type="number" id="featTic" value="5" min="0" max="100" step="1"></label>
         <label>Iterations / segment<input type="number" id="featIter" value="40" min="5" step="5"></label>
         <label>Link tolerance (Da)<input type="number" id="featTol" value="2" min="0.1" step="0.5"></label>
         <label>Report above (% of total)<input type="number" id="featMin" value="0.5" min="0" step="0.5"></label>
@@ -327,7 +327,7 @@ tbody tr{cursor:pointer}
 </footer>
 
 <script>
-const APP_VERSION = 'v1.4.0', APP_DATE = '2026-12-13', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
+const APP_VERSION = 'v1.4.1', APP_DATE = '2026-12-13', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
 document.getElementById('appVer').textContent = `Version ${APP_VERSION} (${APP_DATE})`;
 /*CORE*/
 </script>
@@ -1279,7 +1279,9 @@ $('featRun').addEventListener('click', async () => {
   if (!(segW > 0)) { const w = autoWindow(ms1a); segW = Math.max(3 * dtScan, (w[1] - w[0]) / 3); }
   const thr = (+$('featTic').value || 0) / 100, iters = Math.max(5, Math.round(+$('featIter').value || 40));
   const ms1 = rawState.ms1, tic = ms1.map(e => e.tic), tmin = Math.min(...tic), tmax = Math.max(...tic);
-  const keep = ms1.filter(e => (e.tic - tmin) / ((tmax - tmin) || 1) >= thr);
+  // eluting part of the run: TIC above its baseline (median + 5·MAD) and above thr of the range
+  const tmed = median(tic), tmad = 1.4826 * median(tic.map(v => Math.abs(v - tmed))) || (tmax - tmin) * 0.01;
+  const keep = ms1.filter(e => e.tic > tmed + 5 * tmad && (e.tic - tmin) / ((tmax - tmin) || 1) >= thr);
   if (!keep.length) return setStatus('No scans above the TIC threshold.', true);
   // segments: consecutive kept scans, cut every segW minutes
   const segs = []; let cur = null;
@@ -1287,6 +1289,8 @@ $('featRun').addEventListener('click', async () => {
     if (!cur || e.rt - cur.rt0 >= segW || e.rt - cur.last > 3 * segW) { cur = { scans: [], rt0: e.rt, last: e.rt }; segs.push(cur); }
     cur.scans.push(e); cur.last = e.rt;
   }
+  if (segs.length > 40) setStatus(`${segs.length} segments to deconvolve; this will take several minutes. Raise "TIC above" or the segment width to cover less of the run. Stop keeps what is done.`, true);
+  await tick();
   feat.running = true; feat.stop = false; $('featRun').disabled = true; $('featStop').disabled = false;
   const ui = readUI(), t0 = performance.now();
   try {
@@ -1303,7 +1307,13 @@ $('featRun').addEventListener('click', async () => {
       const rt1 = g.last, dur = Math.max(rt1 - g.rt0, 1e-3) + (g.scans.length > 1 ? (rt1 - g.rt0) / (g.scans.length - 1) : 0.01);
       out.push({ rt: (g.rt0 + rt1) / 2, rt0: g.rt0, rt1, dur, n: g.scans.length, r2: r.res.r2, peaks: pk.map(q => ({ avg: q.avg, area: q.area, flag: q.flag })) });
     }
+    // drop noise-level peaks: each segment's peaks are picked relative to that segment's maximum, so
+    // segments with little signal contribute many tiny peaks; keep peaks ≥ 0.5 % of the run's largest
+    const amax = Math.max(0, ...out.flatMap(g => g.peaks.map(q => q.area)));
+    for (const g of out) g.peaks = g.peaks.filter(q => q.area >= 0.005 * amax);
+    setStatus(`Features: linking ${out.reduce((a, g) => a + g.peaks.length, 0)} peaks from ${out.length} segments…`); await tick();
     let fl = linkFeatures(out, +$('featTol').value || 2);
+    await tick();
     let cand = fl.filter(f => !f.artefact && f.n >= (out.length > 3 ? 2 : 1)).slice(0, 15);
     // extracted-ion chromatograms from the raw scans: sum over each feature's charge states,
     // minus the local background (lower of the two flanking windows)
@@ -1375,7 +1385,7 @@ $('featRun').addEventListener('click', async () => {
     }
     feat.segs = out; feat.sel = feat.list.length ? 0 : -1;
     $('featPanel').hidden = false; renderFeat();
-    setStatus(`${feat.stop ? 'Stopped. ' : ''}${feat.list.length} features (${feat.list.filter(f => f.confirmed).length} confirmed at full settings${feat.unconfirmed.length ? `, ${feat.unconfirmed.length} not confirmed and hidden: ${feat.unconfirmed.map(f => fmt(f.mass, 0) + ' Da').join(', ')}` : ''}) from ${out.length} segments (${segs.reduce((a, g) => a + g.scans.length, 0)} scans) in ${((performance.now() - t0) / 1000).toFixed(1)} s. ${fl.length - feat.list.length} weaker (S/N < 3 or below the reporting threshold), single-segment or harmonic features hidden.`);
+    setStatus(`${feat.stop ? 'Stopped. ' : ''}${feat.list.length} features (${feat.list.filter(f => f.confirmed).length} confirmed at full settings${feat.unconfirmed.length ? `, ${feat.unconfirmed.length} not confirmed and hidden: ${feat.unconfirmed.map(f => fmt(f.mass, 0) + ' Da').join(', ')}` : ''}) from ${out.length} segments (${segs.reduce((a, g) => a + g.scans.length, 0)} scans) in ${((performance.now() - t0) / 1000).toFixed(1)} s. ${fl.length - feat.list.length} other mass tracks hidden (seen in one segment only, harmonic, S/N < 3 or below the reporting threshold).`);
   } catch (e) { setStatus(e.message || String(e), true); }
   feat.running = false; $('featRun').disabled = false; $('featStop').disabled = true; $('prog').style.width = '0%';
 });

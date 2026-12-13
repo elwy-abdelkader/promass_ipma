@@ -95,17 +95,26 @@ function linkFeatures(segs, tolDa = 2, maxGap = 1) {
     }
   });
   // merge features within 2·tolDa whose segments never overlap (one species whose mass wobbled
-  // between segments); features seen together in the same segment are distinct species
-  for (let changed = true; changed;) {
-    changed = false;
-    for (let i = 0; i < feats.length && !changed; i++) for (let j = i + 1; j < feats.length && !changed; j++) {
-      const A = feats[i], B = feats[j]; if (Math.abs(A.mass - B.mass) > 2 * tolDa) continue;
-      const sa = new Set(A.pts.map(p => p.seg)); if (B.pts.some(p => sa.has(p.seg))) continue;
-      A.pts = A.pts.concat(B.pts).sort((x, y) => x.seg - y.seg); A.harm += B.harm;
-      let w = 0, m = 0; for (const p of A.pts) { w += p.a; m += p.mass * p.a; } A.mass = m / w;
-      feats.splice(j, 1); changed = true;
+  // between segments); features seen together in the same segment are distinct species.
+  // Mass-sorted sweep: each feature is compared only with neighbours within 2·tolDa.
+  for (let pass = 0; pass < 5; pass++) {
+    feats.sort((a, b) => a.mass - b.mass);
+    for (const f of feats) f.segs = new Set(f.pts.map(p => p.seg));
+    let merged = 0;
+    for (let i = 0; i < feats.length; i++) {
+      const A = feats[i]; if (A.dead) continue;
+      for (let j = i + 1; j < feats.length && feats[j].mass - A.mass <= 2 * tolDa; j++) {
+        const B = feats[j]; if (B.dead) continue;
+        let clash = false; for (const sg of B.segs) if (A.segs.has(sg)) { clash = true; break; }
+        if (clash) continue;
+        A.pts = A.pts.concat(B.pts).sort((x, y) => x.seg - y.seg); A.harm += B.harm; for (const sg of B.segs) A.segs.add(sg);
+        let w = 0, m = 0; for (const p of A.pts) { w += p.a; m += p.mass * p.a; } A.mass = m / w; B.dead = true; merged++;
+      }
     }
+    if (!merged) break;
+    for (let k = feats.length - 1; k >= 0; k--) if (feats[k].dead) feats.splice(k, 1);
   }
+  for (const f of feats) delete f.segs;
   for (const f of feats) {
     f.total = f.pts.reduce((a, p) => a + p.a, 0);
     const ap = f.pts.reduce((a, p) => p.area > a.area ? p : a, f.pts[0]);
