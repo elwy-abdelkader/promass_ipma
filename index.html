@@ -114,6 +114,13 @@ label.chk input{width:18px;height:18px;accent-color:var(--acc)}
       <div class="btns"><button class="btn pri" id="batchRun" type="button" disabled>Run batch</button><button class="btn" id="batchStop" type="button" disabled>Stop</button></div>
       <p class="note" id="batchInfo">Uses the current pre-processing, deconvolution, peak, sequence and modification settings for every file.</p>
     </div></details>
+    <details id="calDet"><summary class="note" style="cursor:pointer"><b>Recalibration</b> (linear, from reference m/z values)</summary>
+      <p class="note">Load a spectrum of a standard, paste its theoretical m/z values (one per line) or load a .ref file, and calibrate: each value is matched to the most intense peak within the tolerance, and ref = a + b·observed is fitted by least squares. After you accept, the calibration is applied to this spectrum and to every spectrum loaded or averaged afterwards in this session (batch and LC features included), until you clear it.</p>
+      <textarea id="calRefs" rows="4" placeholder="Reference m/z values, one per line"></textarea>
+      <div class="rtrow"><label>Tolerance (ppm)<input type="number" id="calTol" value="30" min="1" step="1"></label><label class="btn" style="cursor:pointer">Load .ref<input type="file" id="calFile" accept=".ref,.txt,.csv" hidden></label><button class="btn pri" id="calRun" type="button">Calibrate</button><button class="btn" id="calAccept" type="button" disabled>Accept</button><button class="btn" id="calClear" type="button" disabled>Clear calibration</button></div>
+      <p class="note" id="calInfo">No calibration applied.</p>
+      <div class="scroll"><table><thead><tr><th>Reference m/z</th><th>Observed</th><th>Before (ppm)</th><th>After (ppm)</th></tr></thead><tbody id="calBody"></tbody></table></div>
+    </details>
     <details><summary class="note" style="cursor:pointer">About file formats</summary>
       <p class="note"><b>mzML and mzXML</b> (indexed or not, optionally gzip-compressed) are read in the browser: 32/64-bit arrays, zlib and MS-Numpress (linear, pic, slof) compression. These open formats cover every vendor: convert Bruker (.d), Waters (.raw folders), Agilent (.d), SCIEX (.wiff) or Shimadzu files with ProteoWizard msConvert (MS1 only, <b>profile mode, no peak picking</b>, e.g. <code>msconvert run.d --mzML --filter "msLevel 1"</code>) or the vendor's own export. Centroided spectra are rendered as Gaussian peaks of FWHM = m/z ÷ R before deconvolution: <label style="display:inline">R <input type="number" id="centroidR" value="30000" min="1000" step="1000" style="width:7em"></label>. Profile data are better: centroiding discards peak shape, and unresolved charge-state envelopes may be split into several centroids.</p>
       <p class="note">.raw files are read directly in your browser by an independent decoder (a JavaScript port of the open-source OpenTFRaw reader); no Thermo software or library is involved and nothing is uploaded. Supported: RAW format versions 64 and 66 (Q Exactive, Exploris, Orbitrap Fusion/Lumos/Eclipse/Ascend era), profile-mode MS1. Each scan is converted to m/z with its own stored calibration before averaging. A text spectrum exported from Qual Browser (right-click → Export &gt; Clipboard (Exact Mass)) also works.</p></details>
@@ -149,6 +156,7 @@ label.chk input{width:18px;height:18px;accent-color:var(--acc)}
     <div class="row"><label>Figure style<select id="figStyle"><option value="journal">Journal (filled, L-axes)</option><option value="interactive">Interactive (line, grid)</option></select></label>
       <label>Peak labels<select id="figLabel"><option value="avg">Average mass</option><option value="apex">Apex mass</option><option value="none">None</option></select></label></div>
     <label class="chk"><input type="checkbox" id="showFit" checked> Show model fit on the m/z spectrum</label>
+    <label class="chk"><input type="checkbox" id="showRes"> Show residual on the m/z spectrum (signal the fit leaves unexplained)</label>
     <label class="chk"><input type="checkbox" id="monoOn"> Monoisotopic mass (fit isotope pattern to resolved charge states)</label>
     <div class="row"><label>Analyser<select id="monoAn"><option value="orbitrap">Orbitrap (FWHM ∝ (m/z)^1.5)</option><option value="tof">TOF (constant R)</option></select></label>
       <label>Mono tolerance (ppm)<input type="number" id="monoTol" value="10" min="0.5" step="1"></label></div>
@@ -259,7 +267,7 @@ tbody tr{cursor:pointer}
     <div class="ph"><h2>Spectrum (m/z)</h2>
       <div class="tools" data-plot="mz"><button class="btn" data-a="in">＋</button><button class="btn" data-a="out">－</button><button class="btn" data-a="reset">Reset</button><button class="btn" data-a="y2">Y×2</button><button class="btn" data-a="y5">Y÷2</button><button class="btn" data-a="svg">SVG</button><button class="btn" data-a="png">PNG</button><button class="btn" data-a="csv">CSV</button></div></div>
     <svg class="plot" id="mzPlot" aria-label="m/z spectrum"></svg>
-    <p class="hint">Drag to zoom · Shift-drag to pan · wheel to zoom · double-click to reset. The filled trace is the data, green is the model fit, dashed ticks mark the selected peak's charge states.</p>
+    <p class="hint">Drag to zoom · Shift-drag to pan · wheel to zoom · double-click to reset. The filled trace is the data, green is the model fit, orange (optional, section 4) is the residual: data above the fit. Dashed ticks mark the selected peak's charge states. <span id="resInfo"></span></p>
   </section>
 
   <section class="panel">
@@ -267,6 +275,17 @@ tbody tr{cursor:pointer}
       <div class="tools" data-plot="mass"><button class="btn" data-a="pin" title="Keep this spectrum as the comparison reference">Pin as reference</button><button class="btn" data-a="unpin" hidden>Clear reference</button><button class="btn" data-a="in">＋</button><button class="btn" data-a="out">－</button><button class="btn" data-a="reset">Reset</button><button class="btn" data-a="y2">Y×2</button><button class="btn" data-a="y5">Y÷2</button><button class="btn" data-a="svg">SVG</button><button class="btn" data-a="png">PNG</button><button class="btn" data-a="csv">CSV</button></div></div>
     <svg class="plot" id="massPlot" aria-label="Deconvolved mass spectrum"></svg>
     <p class="hint">Click a peak to select it. Shaded band = centroid window (not exported). Exported SVG/PNG use the figure style chosen in section 4.</p>
+    <details id="gfDet" style="margin-top:6px"><summary><b>Gaussian fit</b> of the visible mass range (resolve overlapping peaks)</summary>
+      <div class="rtrow">
+        <label>Components<input type="text" id="gfN" value="auto" title="auto = the picked peaks in the visible range (up to 12), or a number"></label>
+        <label>Width<select id="gfShared"><option value="0">Independent per peak</option><option value="1">Shared by all peaks</option></select></label>
+        <label>Min FWHM (Da)<input type="text" id="gfMin" value="auto"></label>
+        <label>Max FWHM (Da)<input type="text" id="gfMax" value="auto"></label>
+        <button class="btn pri" id="gfRun" type="button">Fit visible range</button><button class="btn" id="gfClear" type="button">Clear</button><button class="btn" id="gfCsv" type="button">CSV</button>
+      </div>
+      <p class="hint" id="gfInfo">Zoom the zero-charge spectrum to the peaks to resolve, then fit. Each component gets a centre, width and area; dashed curves are drawn on the plot. Centre errors are formal (from the fit covariance) and understate the true uncertainty.</p>
+      <div class="scroll"><table><thead><tr><th>#</th><th>Centre (Da)</th><th>± SE (formal)</th><th>FWHM (Da)</th><th>Height (%)</th><th>Area (%)</th><th>Nearest picked peak (Da)</th><th class="l">Assignment of that peak</th></tr></thead><tbody id="gfBody"></tbody></table></div>
+    </details>
   </section>
 
   <section class="panel" id="spPanel" hidden>
@@ -342,7 +361,7 @@ tbody tr{cursor:pointer}
 </footer>
 
 <script>
-const APP_VERSION = 'v1.6.3', APP_DATE = '2026-12-13', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
+const APP_VERSION = 'v1.7.0', APP_DATE = '2026-12-13', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
 document.getElementById('appVer').textContent = `Version ${APP_VERSION} (${APP_DATE})`;
 </script>
 <script id="coreScript">
@@ -1865,6 +1884,72 @@ function fitMono(q, raw, R, formula, analyzer, charges) {
   return { mono: s.mean, sd: s.sd, n: s.n, per, src, formula: f };
 }
 
+// Gaussian fit of a mass-domain region (MagTran-style "Gaussian deconvolution"): y ≈ b + Σ A_k·exp(−(x−μ_k)²/2σ_k²),
+// Levenberg–Marquardt on all parameters. A_k ≥ 0 and b ≥ 0 are enforced by clipping; σ_k is kept inside
+// [sMin, sMax]; with opts.shared one σ is fitted for all components. Returns components with area
+// fractions and formal standard errors from (JᵀJ)⁻¹·s² (formal only: deconvolved intensities are not
+// independent measurements).
+function fitGaussians(x, y, init, opts = {}) {
+  const n = x.length, K = init.length, shared = !!opts.shared, sMin = opts.sMin || 1e-3, sMax = opts.sMax || 1e9;
+  // parameter vector: [b, A1, μ1, (σ1), A2, μ2, (σ2), …, (σ)]
+  let P = [Math.max(0, Math.min(...y))]; for (const g of init) { P.push(g.A, g.mu); if (!shared) P.push(g.sigma); }
+  if (shared) P.push(init.reduce((a, g) => a + g.sigma, 0) / K);
+  const np = P.length, sig = (Q, k) => shared ? Q[np - 1] : Q[1 + 3 * k + 2], Ai = k => shared ? 1 + 2 * k : 1 + 3 * k;
+  const clamp = Q => { Q[0] = Math.max(0, Q[0]); for (let k = 0; k < K; k++) { const a = Ai(k); Q[a] = Math.max(0, Q[a]); Q[a + 1] = Math.min(x[n - 1], Math.max(x[0], Q[a + 1])); if (!shared) Q[a + 2] = Math.min(sMax, Math.max(sMin, Q[a + 2])); } if (shared) Q[np - 1] = Math.min(sMax, Math.max(sMin, Q[np - 1])); return Q; };
+  const model = Q => { const f = new Float64Array(n).fill(Q[0]); for (let k = 0; k < K; k++) { const a = Ai(k), A = Q[a], mu = Q[a + 1], s_ = sig(Q, k); for (let i = 0; i < n; i++) { const t = (x[i] - mu) / s_; if (t > -8 && t < 8) f[i] += A * Math.exp(-0.5 * t * t); } } return f; };
+  const ssr = f => { let s2 = 0; for (let i = 0; i < n; i++) s2 += (y[i] - f[i]) ** 2; return s2; };
+  const jac = Q => { const J = Array.from({ length: np }, () => new Float64Array(n)); J[0].fill(1);
+    for (let k = 0; k < K; k++) { const a = Ai(k), A = Q[a], mu = Q[a + 1], s_ = sig(Q, k), js = shared ? np - 1 : a + 2;
+      for (let i = 0; i < n; i++) { const d = x[i] - mu, t = d / s_; if (t <= -8 || t >= 8) continue; const e = Math.exp(-0.5 * t * t); J[a][i] = e; J[a + 1][i] += A * e * d / (s_ * s_); J[js][i] += A * e * d * d / (s_ * s_ * s_); } }
+    return J; };
+  const solve = (M, v) => { const m = v.length, A = M.map((r, i) => [...r, v[i]]); for (let c = 0; c < m; c++) { let p = c; for (let r = c + 1; r < m; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r; [A[c], A[p]] = [A[p], A[c]]; const d = A[c][c]; if (Math.abs(d) < 1e-300) return null; for (let r = 0; r < m; r++) { if (r === c) continue; const f = A[r][c] / d; for (let k = c; k <= m; k++) A[r][k] -= f * A[c][k]; } } return A.map((r, i) => r[m] / r[i]); };
+  P = clamp(P); let f = model(P), S0 = ssr(f), lam = 1e-3, it = 0, conv = false;
+  for (; it < (opts.maxIter || 200) && !conv; it++) {
+    const J = jac(P), r = Float64Array.from(y, (v, i) => v - f[i]);
+    const JTJ = Array.from({ length: np }, (_, a) => Array.from({ length: np }, (_, b) => { let s2 = 0; const Ja = J[a], Jb = J[b]; for (let i = 0; i < n; i++) s2 += Ja[i] * Jb[i]; return s2; }));
+    const JTr = Array.from({ length: np }, (_, a) => { let s2 = 0; for (let i = 0; i < n; i++) s2 += J[a][i] * r[i]; return s2; });
+    let improved = false;
+    for (let tries = 0; tries < 12; tries++) {
+      const M = JTJ.map((row, a) => row.map((v, b) => a === b ? v * (1 + lam) + 1e-12 : v)), dP = solve(M, JTr);
+      if (!dP) { lam *= 10; continue; }
+      const Q = clamp(P.map((v, i) => v + dP[i])), fq = model(Q), S1 = ssr(fq);
+      if (S1 < S0) { const rel = (S0 - S1) / (S0 || 1); P = Q; f = fq; S0 = S1; lam = Math.max(1e-9, lam / 3); improved = true; if (rel < 1e-9) conv = true; break; }
+      lam *= 4;
+    }
+    if (!improved) break;
+  }
+  // formal standard errors
+  const J = jac(P), JTJ = Array.from({ length: np }, (_, a) => Array.from({ length: np }, (_, b) => { let s2 = 0; for (let i = 0; i < n; i++) s2 += J[a][i] * J[b][i]; return s2; }));
+  const s2 = S0 / Math.max(1, n - np), se = new Array(np).fill(NaN);
+  for (let a = 0; a < np; a++) { const e = new Array(np).fill(0); e[a] = 1; const c = solve(JTJ, e); if (c) se[a] = Math.sqrt(Math.max(0, c[a] * s2)); }
+  let mean = 0; for (const v of y) mean += v; mean /= n; let st = 0; for (const v of y) st += (v - mean) ** 2;
+  const comps = []; for (let k = 0; k < K; k++) { const a = Ai(k), sg = sig(P, k); comps.push({ mu: P[a + 1], muSE: se[a + 1], A: P[a], sigma: sg, fwhm: 2.35482 * sg, area: P[a] * sg * Math.sqrt(2 * Math.PI) }); }
+  const tot = comps.reduce((a, c) => a + c.area, 0); for (const c of comps) c.pct = tot > 0 ? c.area / tot * 100 : 0;
+  comps.sort((a, b) => a.mu - b.mu);
+  return { comps, baseline: P[0], r2: 1 - S0 / (st || 1), fit: f, iter: it, shared };
+}
+// Linear m/z recalibration (MagTran-style): reference m/z values are matched to the most intense
+// point within ±tolPpm of each, refined to the half-height centroid; ref = a + b·obs by least squares
+// (one reference: offset only). Returns the fit, residuals (ppm) and the relative standard deviation.
+function calibrateLinear(mz, y, refs, tolPpm) {
+  const pts = [];
+  for (const r of refs) {
+    const tol = r * tolPpm * 1e-6; let lo = lbF(mz, r - tol), hi = lbF(mz, r + tol), k = -1;
+    for (let i = lo; i < hi; i++) if (k < 0 || y[i] > y[k]) k = i;
+    if (k < 0 || !(y[k] > 0)) continue;
+    let l = k, h = k; while (l > 0 && y[l - 1] >= y[k] / 2 && y[l - 1] <= y[l]) l--; while (h < mz.length - 1 && y[h + 1] >= y[k] / 2 && y[h + 1] <= y[h]) h++;
+    let w = 0, m = 0; for (let i = l; i <= h; i++) { w += y[i]; m += mz[i] * y[i]; }
+    pts.push({ ref: r, obs: m / w, height: y[k] });
+  }
+  if (!pts.length) return { n: 0, pts };
+  let a, b;
+  if (pts.length === 1) { b = 1; a = pts[0].ref - pts[0].obs; }
+  else { const N = pts.length, sx = pts.reduce((s, p) => s + p.obs, 0), sy = pts.reduce((s, p) => s + p.ref, 0), sxx = pts.reduce((s, p) => s + p.obs * p.obs, 0), sxy = pts.reduce((s, p) => s + p.obs * p.ref, 0); b = (N * sxy - sx * sy) / (N * sxx - sx * sx); a = (sy - b * sx) / N; }
+  for (const p of pts) { p.before = (p.obs - p.ref) / p.ref * 1e6; p.after = (a + b * p.obs - p.ref) / p.ref * 1e6; }
+  const rsd = pts.length > 2 ? Math.sqrt(pts.reduce((s, p) => s + p.after ** 2, 0) / (pts.length - 2)) : NaN;
+  return { n: pts.length, a, b, rsd, pts };
+}
+
 // Adduct ladders: mass differences that recur between peaks of one spectrum. For every pair of real
 // (non-harmonic) peaks 4–600 Da apart the difference heavier − lighter is collected; differences
 // within 2·tol are clustered. A step is a ladder when it links ≥ 2 different lighter peaks, or forms a
@@ -2200,13 +2285,16 @@ class Plot {
     s += `<defs><clipPath id="j${this.o.id}${ex ? 'x' : ''}"><rect x="${m.l}" y="${m.t - 30}" width="${pw}" height="${ph + 30}"/></clipPath></defs>`;
     s += `<g clip-path="url(#j${this.o.id}${ex ? 'x' : ''})">`;
     if (!ex) for (const r of d.regions || []) { const a = this.px(r.x0, pw), b = this.px(r.x1, pw); s += `<rect x="${a}" y="${m.t}" width="${Math.max(1, b - a)}" height="${ph}" fill="${P.acc2}"/>`; }
+    const over = d.series.slice(1).filter(se => se.c === 'warn'); // residual / Gaussian fit: drawn over the data
     for (const se of d.series.slice(1)) {
+      if (se.c === 'warn') continue;
       if (se.ownScale) { const om = this.seriesMax(se), kk = om > 0 ? 100 / om : 1, Ys = Yj(kk, !!se.mirror), pp = this.path(se, pw, Ys), col = ex ? '#00a862' : P.acc;
         s += se.mirror ? `<path d="${pp}L${(m.l + pw).toFixed(1)} ${zero}L${m.l} ${zero}Z" fill="${col}" stroke="${col}" stroke-width="${ex ? 0.8 : 0.6}"/>` : `<path d="${pp}" fill="none" stroke="${col}" stroke-width="${ex ? 1.6 : 1.2}"/>`; continue; }
       s += `<path d="${this.path(se, pw, Y)}" fill="none" stroke="${ex ? '#00a862' : P.acc}" stroke-width="${ex ? 1.4 : 1}" opacity="0.85"/>`;
     }
     const p0 = this.path(s0, pw, Y);
     if (p0) s += `<path d="${p0}L${(m.l + pw).toFixed(1)} ${zero}L${m.l} ${zero}Z" fill="${ink}" stroke="${ink}" stroke-width="${ex ? 0.8 : 0.6}" stroke-linejoin="round"/>`;
+    for (const se of over) { const pp = this.path(se, pw, Y); if (pp) s += `<path d="${pp}" fill="none" stroke="${ex ? '#d97706' : P.warn}" stroke-width="${(se.w || 1) * (ex ? 1.2 : 1)}"${(se.op ?? 1) < 0.7 ? ' stroke-dasharray="4 3"' : ''} opacity="${Math.max(0.7, se.op ?? 1)}"/>`; }
     if (mir) s += `<line x1="${m.l}" x2="${m.l + pw}" y1="${zero}" y2="${zero}" stroke="${ink}" stroke-width="${ex ? 1 : 0.7}"/>`;
     if (!ex) for (const mk of d.marks || []) { if (mk.x < this.x0 || mk.x > this.x1) continue; const x = this.px(mk.x, pw); s += `<line x1="${x}" x2="${x}" y1="${m.t}" y2="${base}" stroke="${P.acc}" stroke-width="0.8" stroke-dasharray="3 3"/><text x="${x}" y="${m.t - 6}" text-anchor="middle" font-family="${font}" font-size="10.5" fill="${P.acc}">${esc(mk.t)}</text>`; }
     const placed = [];
@@ -2375,6 +2463,7 @@ function drawMz(keep) {
   if (!st.disp) { mzP.set(null); return; }
   const series = [{ x: st.disp.x, y: st.disp.y100, c: 'ink', w: 1 }];
   if (st.res && st.pre && $('showFit').checked) series.push({ x: st.pre.x, y: st.fit100, c: 'acc', w: 1.2, op: 0.75, noScale: true });
+  if (st.res && st.pre && $('showRes').checked && st.res100) series.push({ x: st.pre.x, y: st.res100, c: 'warn', w: 1, op: 0.9, noScale: true });
   const marks = [];
   const q = st.peaks[st.sel];
   if (q) for (const c of q.charges) marks.push({ x: (q.avg + c.z * PROTON) / c.z, t: String(c.z) });
@@ -2392,6 +2481,7 @@ function drawMass(keep) {
   const r = st.res;
   const series = [{ x: r.mass, y: st.S100, c: 'ink', w: 1.3 }];
   if (cmp.ref) series.push({ x: cmp.ref.mass, y: cmp.ref.S100, c: 'acc', w: 1.2, ownScale: true, mirror: $('cmpMode').value === 'mirror' });
+  if (st.gfit) { const G = st.gfit; series.push({ x: G.x, y: G.sum100, c: 'warn', w: 1.2, op: 0.9 }); G.comp100.forEach(cy => series.push({ x: G.x, y: cy, c: 'warn', w: 0.8, op: 0.55 })); }
   massP.set({ series, regions, labels, xmin: r.mass[0], xmax: r.mass[r.mass.length - 1], xlabel: 'Mass (Da)', jx: 'Mass/Da', ylabel: 'Relative intensity (%)', xname: 'Mass', xdec: 1 }, keep);
 }
 
@@ -2402,12 +2492,17 @@ function loadText(text, name) {
   rawState.raw = null; $('ticPanel').hidden = true; $('featPanel').hidden = true;
   loadData(sp, name);
 }
+// ---- linear recalibration (MagTran-style) ----
+const cal = { on: false, a: 0, b: 1, pending: null };
+function calSp(sp) { if (!cal.on) return sp; const mz = Float64Array.from(sp.mz, v => cal.a + cal.b * v); return { ...sp, mz }; }
+async function avgCal(raw, scans, onp) { return calSp(await averageScans(raw, scans, onp)); }
 function loadData(sp, name) {
   const t0 = performance.now();
+  st.rawOrig = sp; sp = calSp(sp);
   st.raw = sp; st.name = name; st.res = null; st.peaks = []; st.sel = -1; st.rtWarn = '';
   st.native = medianSpacing(sp.mz);
   $('mzMin').value = +sp.mz[0].toFixed(3); $('mzMax').value = +sp.mz[sp.mz.length - 1].toFixed(3);
-  $('dataInfo').textContent = `${name}: ${sp.mz.length.toLocaleString()} points, m/z ${fmt(sp.mz[0], 2)}–${fmt(sp.mz[sp.mz.length - 1], 2)}, median spacing ${st.native.toPrecision(3)} m/z.`;
+  $('dataInfo').textContent = `${name}: ${sp.mz.length.toLocaleString()} points, m/z ${fmt(sp.mz[0], 2)}–${fmt(sp.mz[sp.mz.length - 1], 2)}, median spacing ${st.native.toPrecision(3)} m/z.${cal.on ? ` Recalibrated: m/z′ = ${cal.a.toExponential(4)} + ${cal.b.toFixed(9)}·m/z.` : ''}`;
   // detect resolved isotopes: very narrow tallest peak
   try {
     const p0 = preprocess(sp.mz, sp.y, { step: dispStep(), smoothFWHM: 0, baselineWidth: 0 });
@@ -2655,7 +2750,10 @@ async function runDeconv() {
     let mx = 0; for (const v of r.S) if (v > mx) mx = v;
     st.S100 = r.S.map(v => v / (mx || 1) * 100);
     st.fit100 = r.yhat.map(v => v * 100);
+    { let pos = 0, tot = 0; st.res100 = new Float64Array(r.yhat.length); for (let i = 0; i < r.yhat.length; i++) { const d = out.pre.y[i] - r.yhat[i]; st.res100[i] = Math.max(0, d) * 100; if (d > 0) pos += d; tot += out.pre.y[i]; } st.resFrac = tot > 0 ? pos / tot : NaN; }
     mapState.x0 = r.mass[0]; mapState.x1 = r.mass[r.mass.length - 1];
+    st.gfit = null; renderGf();
+    $('resInfo').textContent = Number.isFinite(st.resFrac) ? `Unexplained signal (data above fit): ${(st.resFrac * 100).toFixed(1)} % of the total.` : '';
     pick(); massP.d = null; drawMass(false); drawMz(true); renderMap();
     if (!out.stopped && $('ladRemember').checked && st.ladder) { const ok = st.ladder.steps.filter(t => t.n >= 2 || t.chain); if (ok.length) { libSave(libMerge(libLoad(), ok, st.name || '', Math.max(readUI().tol, 0.5))); renderLib(); } }
     setStatus(`${out.stopped ? 'Stopped' : 'Done'} after ${r.iter} iterations in ${st.time.toFixed(1)} s${out.worker ? '' : ' (on the page; background thread unavailable)'}. Fit R² = ${r.r2.toFixed(4)}.` + (st.monoNote ? ' ' + st.monoNote : ''));
@@ -2926,6 +3024,52 @@ $('ladCsv').addEventListener('click', () => {
   for (const t of S) rows.push([t.d.toFixed(3), t.sd.toFixed(3), t.n, t.chain ? 1 : 0, '"' + t.pairs.map(([a, b]) => `${a + 1}>${b + 1}`).join(' ') + '"', '"' + (t.name || '') + '"', t.libRuns || 0]);
   save((st.name || 'spectrum').replace(/\.[^.]+$/, '') + '_ladders.csv', rows.map(r => r.join(',')).join('\n'));
 });
+// ---- Gaussian fit of the visible mass range ----
+function gfRun() {
+  if (!st.res) return setStatus('Run a deconvolution first.', true);
+  const r = st.res, x0 = massP.x0, x1 = massP.x1, i0 = lbF(r.mass, x0), i1 = lbF(r.mass, x1);
+  if (i1 - i0 < 8) return setStatus('Zoom to a wider range first.', true);
+  const x = r.mass.slice(i0, i1), y = Float64Array.from(st.S100.slice(i0, i1));
+  const inView = st.peaks.filter(q => q.apex >= x0 && q.apex <= x1).sort((a, b) => b.height - a.height);
+  const nTxt = $('gfN').value.trim().toLowerCase(), N = nTxt === 'auto' || !nTxt ? Math.min(12, Math.max(1, inView.length)) : Math.max(1, Math.min(20, Math.round(+nTxt) || 1));
+  // width estimate: half-height width around each apex (fallback 1 % of the range)
+  const hw = q => { const k = lbF(x, q.apex); let l = k, h = k; while (l > 0 && y[l - 1] >= y[k] / 2) l--; while (h < y.length - 1 && y[h + 1] >= y[k] / 2) h++; return Math.max(x[1] - x[0], x[h] - x[l]); };
+  const seeds = inView.slice(0, N).map(q => ({ mu: q.apex, A: q.height * 100 / Math.max(...st.peaks.map(p => p.height)), sigma: Math.max(1e-3, hw(q) / 2.3548) }));
+  while (seeds.length < N) { // extra components: largest residual of the current seeds
+    const f = Float64Array.from(x, xx => seeds.reduce((a, g) => a + g.A * Math.exp(-0.5 * ((xx - g.mu) / g.sigma) ** 2), 0));
+    let k = 0; for (let i = 1; i < x.length; i++) if (y[i] - f[i] > y[k] - f[k]) k = i;
+    seeds.push({ mu: x[k], A: Math.max(1e-6, y[k] - f[k]), sigma: (seeds[0] ? seeds[0].sigma : (x1 - x0) / 50) });
+  }
+  const medS = median(seeds.map(g => g.sigma)) * 2.3548;
+  const fMin = +$('gfMin').value > 0 ? +$('gfMin').value : Math.max(x[1] - x[0], medS / 4), fMax = +$('gfMax').value > 0 ? +$('gfMax').value : medS * 4;
+  const G = fitGaussians(x, y, seeds, { shared: $('gfShared').value === '1', sMin: fMin / 2.3548, sMax: fMax / 2.3548, maxIter: 300 });
+  const comp100 = G.comps.map(c => Float64Array.from(x, xx => G.baseline + c.A * Math.exp(-0.5 * ((xx - c.mu) / c.sigma) ** 2)));
+  st.gfit = { ...G, x, sum100: G.fit, comp100, range: [x0, x1] };
+  renderGf(); drawMass(true);
+  setStatus(`Gaussian fit: ${G.comps.length} component${G.comps.length > 1 ? 's' : ''} over ${fmt(x0, 0)}–${fmt(x1, 0)} Da, R² = ${G.r2.toFixed(4)}, ${G.iter} iterations.`);
+}
+function renderGf() {
+  const G = st.gfit; if (!G) { $('gfBody').innerHTML = ''; return; }
+  $('gfBody').innerHTML = G.comps.map((c, i) => { let nq = -1, bd = Infinity; st.peaks.forEach((q, j) => { const d = Math.abs(q.avg - c.mu); if (d < bd) { bd = d; nq = j; } }); const q = st.peaks[nq], h = q && q.mod && q.mod.seq ? (q.mod.monoMatches && q.mod.monoMatches.length ? q.mod.monoMatches[0] : q.mod.matches[0]) : null;
+    return `<tr><td>${i + 1}</td><td><b>${fmt(c.mu, 2)}</b></td><td>${Number.isFinite(c.muSE) ? c.muSE.toFixed(2) : '–'}</td><td>${c.fwhm.toFixed(2)}</td><td>${c.A.toFixed(1)}</td><td>${c.pct.toFixed(1)}</td><td>${q && bd < 3 * c.fwhm ? fmt(q.avg, 2) + ` (peak ${nq + 1})` : '–'}</td><td class="l">${h && bd < 3 * c.fwhm ? `<span class="tier ${h.tier[0]}">${h.tier}</span> ${esc(h.short || h.text)}` : ''}</td></tr>`; }).join('');
+  $('gfInfo').textContent = `${G.comps.length} components, ${G.shared ? 'shared width' : 'independent widths'}, baseline ${G.baseline.toFixed(2)} %, R² ${G.r2.toFixed(4)} over ${fmt(G.range[0], 0)}–${fmt(G.range[1], 0)} Da. Area % is within the fitted range. Centre errors are formal and understate the true uncertainty.`;
+}
+$('gfRun').addEventListener('click', gfRun);
+$('gfClear').addEventListener('click', () => { st.gfit = null; renderGf(); drawMass(true); });
+$('gfCsv').addEventListener('click', () => { const G = st.gfit; if (!G) return setStatus('No Gaussian fit yet.', true); const rows = [['component', 'centre_Da', 'centre_se_Da', 'fwhm_Da', 'height_pct', 'area_pct']]; G.comps.forEach((c, i) => rows.push([i + 1, c.mu.toFixed(3), Number.isFinite(c.muSE) ? c.muSE.toFixed(3) : '', c.fwhm.toFixed(3), c.A.toFixed(3), c.pct.toFixed(2)])); save((st.name || 'spectrum').replace(/\.[^.]+$/, '') + '_gaussian_fit.csv', rows.map(r => r.join(',')).join('\n')); });
+// ---- recalibration handlers ----
+$('calFile').addEventListener('change', async e => { const f = e.target.files[0]; if (!f) return; $('calRefs').value = (await f.text()).split(/\r?\n/).map(l => l.trim().split(/[\s,;]+/)[0]).filter(v => +v > 0).join('\n'); e.target.value = ''; });
+$('calRun').addEventListener('click', () => {
+  const sp = st.rawOrig || st.raw; if (!sp) return setStatus('Load the standard\'s spectrum first.', true);
+  const refs = $('calRefs').value.split(/[\s,;]+/).map(Number).filter(v => v > 0).sort((a, b) => a - b);
+  if (!refs.length) return setStatus('Enter reference m/z values.', true);
+  const c = calibrateLinear(sp.mz, sp.y, refs, +$('calTol').value || 30); cal.pending = c.n ? c : null;
+  $('calBody').innerHTML = c.pts.map(p => `<tr><td>${p.ref.toFixed(5)}</td><td>${p.obs.toFixed(5)}</td><td>${p.before.toFixed(2)}</td><td>${p.after.toFixed(2)}</td></tr>`).join('');
+  $('calInfo').textContent = c.n ? `${c.n} of ${refs.length} reference peaks found. m/z′ = ${c.a.toExponential(4)} + ${c.b.toFixed(9)}·m/z${Number.isFinite(c.rsd) ? `; residual SD ${c.rsd.toFixed(2)} ppm` : ''}. Accept to apply.` : 'No reference peak found within the tolerance.';
+  $('calAccept').disabled = !c.n;
+});
+$('calAccept').addEventListener('click', () => { const c = cal.pending; if (!c) return; cal.on = true; cal.a = c.a; cal.b = c.b; $('calAccept').disabled = true; $('calClear').disabled = false; $('calInfo').textContent = `Calibration applied: m/z′ = ${c.a.toExponential(4)} + ${c.b.toFixed(9)}·m/z (${c.n} references). Spectra loaded or averaged from now on are recalibrated.`; if (st.rawOrig) loadData(st.rawOrig, st.name); });
+$('calClear').addEventListener('click', () => { cal.on = false; cal.a = 0; cal.b = 1; cal.pending = null; $('calClear').disabled = true; $('calInfo').textContent = 'No calibration applied.'; $('calBody').innerHTML = ''; if (st.rawOrig) loadData(st.rawOrig, st.name); });
 function modText(md) {
   const fmtH = (h, mono) => `${h.text} (${h.err >= 0 ? '+' : ''}${mono ? h.err.toFixed(4) + ' Da, ' + (h.ppm >= 0 ? '+' : '') + h.ppm.toFixed(1) + ' ppm' : h.err.toFixed(2)})`;
   if (md.seq) {
@@ -2947,7 +3091,7 @@ function reassign() { if (!st.res) return; const ui = readUI(); annotate(st.peak
 for (const id of ['modOn', 'seqAnnot', 'modRef', 'modTol', 'modDepth', 'modTop', 'modCustom', 'modAnnot', 'monoTol']) $(id).addEventListener('change', reassign);
 $('modCats').addEventListener('change', reassign);
 for (const id of ['monoOn', 'monoAn']) $(id).addEventListener('change', () => { if (st.res) { pick(); drawMass(true); drawMz(true); setStatus(st.monoNote || 'Monoisotopic mode off.'); } });
-for (const id of ['figStyle', 'figLabel', 'showFit']) $(id).addEventListener('change', () => { drawMz(true); drawMass(true); });
+for (const id of ['figStyle', 'figLabel', 'showFit', 'showRes']) $(id).addEventListener('change', () => { drawMz(true); drawMass(true); });
 $('cmpMode').addEventListener('change', () => drawMass(true));
 function selectPeak(i) { st.sel = i; renderTable(); drawMass(true); drawMz(true); renderKpis(); renderZ(); renderEnv(); }
 const sdTxt = q => q.zm && q.zm.n ? (q.zm.n > 1 ? fmt(q.zm.sd, 2) : '–') + ` (${q.zm.n})` : '–';
@@ -3065,7 +3209,7 @@ function peaksRows(peaks = st.peaks, theo = +$('theo').value) {
   peaks.forEach((q, i) => { const dd = theo > 0 ? q.avg - theo : NaN; const mf = q.monoFit; rows.push([i + 1, q.avg.toFixed(3), q.zm && q.zm.n > 1 ? q.zm.sd.toFixed(3) : '', q.zm ? q.zm.n : '', Number.isFinite(q.mono) ? q.mono.toFixed(5) : '', mf && mf.n > 1 ? mf.sd.toFixed(5) : '', mf ? mf.n : '', q.apex.toFixed(3), Number.isFinite(dd) ? dd.toFixed(3) : '', Number.isFinite(dd) ? (dd / theo * 1e6).toFixed(2) : '', q.height.toFixed(2), q.pct.toFixed(2), q.fwhm.toFixed(2), q.lo.toFixed(2), q.hi.toFixed(2), qq(q.zText), q.mod ? q.mod.ref.toFixed(3) : '', q.mod ? q.mod.delta.toFixed(3) : '', qq(q.mod ? modText(q.mod) : ''), qq(q.flag)]); });
   return rows;
 }
-function paramsObj() { const { p } = readParams(); return { tool: 'ProMass + IPMA (charge-smoothed Richardson-Lucy deconvolution)', version: APP_VERSION, version_date: APP_DATE, exported: new Date().toString(), spectrum: st.name, preprocessing: preOpts(p.gridStep), deconvolution: p, peaks: { min_height_pct: +$('pThr').value, window_Da: +$('pWin').value, centroid_cutoff_pct: +$('pFrac').value, theoretical_Da: +$('theo').value || null }, sequence: cleanSeq($('seq').value) || null, sequence_options: { chromophore: { type: $('chromType').value, position: +$('chromPos').value || 'auto', custom: $('chromCustom').value, fragments: $('chromFrag').checked }, met: $('seqMet').value, disulfides: $('seqSS').value, protease: $('seqProt').value, truncation: $('seqTrunc').checked, terminal_truncations: +$('seqTerm').value || 0, misincorporation: [...$('misAA').querySelectorAll('input:checked')].map(i => i.dataset.aa), ncaa: [...$('ncaaSites').querySelectorAll('select')].map(s => s.value.split('|').slice(1).join('|') || null) }, expected_mass_Da: seqState.species[0] ? +seqState.species[0].mass.toFixed(3) : null, proton_mass: PROTON, result: st.res ? { iterations: st.res.iter, r2: st.res.r2, seconds: st.time } : null }; }
+function paramsObj() { const { p } = readParams(); return { tool: 'ProMass + IPMA (charge-smoothed Richardson-Lucy deconvolution)', version: APP_VERSION, version_date: APP_DATE, exported: new Date().toString(), spectrum: st.name, preprocessing: preOpts(p.gridStep), deconvolution: p, peaks: { min_height_pct: +$('pThr').value, window_Da: +$('pWin').value, centroid_cutoff_pct: +$('pFrac').value, theoretical_Da: +$('theo').value || null }, sequence: cleanSeq($('seq').value) || null, sequence_options: { chromophore: { type: $('chromType').value, position: +$('chromPos').value || 'auto', custom: $('chromCustom').value, fragments: $('chromFrag').checked }, met: $('seqMet').value, disulfides: $('seqSS').value, protease: $('seqProt').value, truncation: $('seqTrunc').checked, terminal_truncations: +$('seqTerm').value || 0, misincorporation: [...$('misAA').querySelectorAll('input:checked')].map(i => i.dataset.aa), ncaa: [...$('ncaaSites').querySelectorAll('select')].map(s => s.value.split('|').slice(1).join('|') || null) }, calibration: cal.on ? { intercept: cal.a, slope: cal.b } : null, expected_mass_Da: seqState.species[0] ? +seqState.species[0].mass.toFixed(3) : null, proton_mass: PROTON, result: st.res ? { iterations: st.res.iter, r2: st.res.r2, seconds: st.time } : null }; }
 
 document.querySelectorAll('.tools[data-plot]').forEach(tb => tb.addEventListener('click', async e => {
   const b = e.target.closest('button[data-a]'); if (!b) return;
@@ -3097,6 +3241,7 @@ function collectInputs() {
   o._cats = Object.fromEntries([...document.querySelectorAll('#modCats input')].map(i => [i.dataset.cat, i.checked]));
   o._mis = Object.fromEntries([...document.querySelectorAll('#misAA input')].map(i => [i.dataset.aa, i.checked]));
   o._ncaa = [...document.querySelectorAll('#ncaaSites select')].map(x => x.value);
+  o._cal = cal.on ? { a: cal.a, b: cal.b } : null;
   return o;
 }
 function applyInputs(o) {
@@ -3121,6 +3266,7 @@ async function loadSession(sess, fname) {
   applyInputs(sess.inputs);
   updateSeq();
   const sel = [...document.querySelectorAll('#ncaaSites select')]; (sess.inputs._ncaa || []).forEach((v, k) => { if (sel[k]) sel[k].value = v; });
+  if (sess.inputs._cal) { cal.on = true; cal.a = sess.inputs._cal.a; cal.b = sess.inputs._cal.b; $('calClear').disabled = false; $('calInfo').textContent = `Calibration applied (from session): m/z′ = ${cal.a.toExponential(4)} + ${cal.b.toFixed(9)}·m/z.`; }
   updateSeq();
   const sp = { mz: b64dec(sess.spectrum.mz, Float64Array), y: Float64Array.from(b64dec(sess.spectrum.y, Float32Array)) };
   rawState.raw = null; rawState.file = null; $('ticPanel').hidden = true; $('featPanel').hidden = true;
@@ -3149,6 +3295,7 @@ function buildReport() {
   rows.push(`<h2>Deconvolved mass spectrum</h2>${massP.exportSVG(1000, 600)}`);
   rows.push(`<h2>m/z spectrum</h2>${mzP.exportSVG(1000, 600)}`);
   rows.push(`<h2>Peaks</h2><table><tr><th>#</th><th>Average (Da)</th><th>± SD (n)</th><th>Mono (Da)</th><th>Area %</th><th>Charges</th><th class="l">Assignment</th></tr>${P.map((p, i) => `<tr><td>${i + 1}</td><td>${fmt(p.avg, 2)}</td><td>${sdTxt(p)}</td><td>${Number.isFinite(p.mono) ? fmt(p.mono, 4) : '–'}</td><td>${p.pct.toFixed(1)}</td><td>${e(p.zText)}</td><td class="l">${p.mod ? e(modText(p.mod)) : '–'}${p.flag ? '<br><span class="mut">' + e(p.flag) + '</span>' : ''}</td></tr>`).join('')}</table>`);
+  if (st.gfit) rows.push(`<h2>Gaussian fit (${fmt(st.gfit.range[0], 0)}–${fmt(st.gfit.range[1], 0)} Da)</h2><table><tr><th>#</th><th>Centre (Da)</th><th>± SE (formal)</th><th>FWHM (Da)</th><th>Area (%)</th></tr>${st.gfit.comps.map((c, i) => `<tr><td>${i + 1}</td><td>${fmt(c.mu, 2)}</td><td>${Number.isFinite(c.muSE) ? c.muSE.toFixed(2) : '–'}</td><td>${c.fwhm.toFixed(2)}</td><td>${c.pct.toFixed(1)}</td></tr>`).join('')}</table><div class="mut">${st.gfit.shared ? 'Shared width' : 'Independent widths'}; R² ${st.gfit.r2.toFixed(4)}. Area % is within the fitted range.</div>`);
   if (st.ladder) rows.push(`<h2>Adduct ladders</h2>${st.ladder.steps.length ? `<table><tr><th>Step Δ (Da)</th><th>Lighter peaks linked</th><th class="l">Pairs</th><th class="l">Matches</th></tr>${st.ladder.steps.map(t => `<tr><td>${t.d >= 0 ? '+' : ''}${t.d.toFixed(2)}</td><td>${t.n}${t.chain ? ' (chain)' : ''}</td><td class="l">${t.pairs.slice(0, 8).map(([a, b]) => `${a + 1}→${b + 1}`).join(', ')}</td><td class="l">${e(t.name || 'unknown')}</td></tr>`).join('')}</table>` : '<div>No recurring mass difference between peaks.</div>'}`);
   if (st.comp && st.comp.length) rows.push(`<h2>Composition (from peak areas)</h2>${st.comp.map(g => `<div><b>${e(g.title)}</b>${g.rows.map(r => `<div class="bar"><span>${e(r.label)}</span><span><i style="width:${r.pct.toFixed(1)}%"></i></span><span>${r.pct.toFixed(1)}%</span></div>`).join('')}</div>`).join('')}<div class="mut">Assumes equal ionisation and detection of all species (semi-quantitative). Counts ${$('compTent').checked ? 'confident and tentative' : 'only confident'} assignments; harmonic artefacts excluded from the total.</div>`);
   if (q && q.zm && q.zm.rows.length) rows.push(`<h2>Charge-state masses (peak ${st.sel + 1})</h2><table><tr><th>z</th><th>m/z centroid</th><th>Mass (Da)</th><th>Rel. intensity</th><th>Used</th></tr>${q.zm.rows.slice().sort((a, b) => a.z - b.z).map(r => `<tr><td>${r.z}</td><td>${r.mz.toFixed(4)}</td><td>${fmt(r.mass, 2)}</td><td>${(r.rel * 100).toFixed(0)}%</td><td>${r.weak ? 'weak' : r.out ? 'outlier' : 'yes'}</td></tr>`).join('')}</table>`);
@@ -3191,12 +3338,12 @@ $('featRun').addEventListener('click', async () => {
   try {
     // pre-processing chosen once, on the segment with the highest TIC
     const top = segs.reduce((a, g) => g.scans.reduce((x, e) => x + e.tic, 0) > a.scans.reduce((x, e) => x + e.tic, 0) ? g : a, segs[0]);
-    const pr = prepFor(await averageScans(rawState.raw, top.scans.map(e => e.scan)));
+    const pr = prepFor(await avgCal(rawState.raw, top.scans.map(e => e.scan)));
     const p = { ...p0, iters, fwhm: pr.fwhm, massStep: Math.max(p0.massStep, 1), gridStep: Math.max(pr.native, pr.fwhm / 6) };
     const pre0 = { mzMin: 0, mzMax: 0, step: p.gridStep, smoothFWHM: pr.smooth, baselineWidth: +$('base').value || 0 };
     const out = [];
     for (let si = 0; si < segs.length && !feat.stop; si++) {
-      const g = segs[si], sp = await averageScans(rawState.raw, g.scans.map(e => e.scan));
+      const g = segs[si], sp = await avgCal(rawState.raw, g.scans.map(e => e.scan));
       const r = await deconvolve(sp, p, pre0, (d, n) => { $('prog').style.width = ((si + d / n) / segs.length * 100).toFixed(1) + '%'; setStatus(`Features: segment ${si + 1} / ${segs.length} (RT ${g.rt0.toFixed(2)}), iteration ${d} / ${n}`); }, () => feat.stop);
       const pk = pickPeaks(r.res.mass, r.res.S, { thresh: Math.max(0.02, ui.thr / 2), window: Math.max(ui.win || 10, 5 * p.massStep), frac: ui.frac });
       const rt1 = g.last, dur = Math.max(rt1 - g.rt0, 1e-3) + (g.scans.length > 1 ? (rt1 - g.rt0) / (g.scans.length - 1) : 0.01);
@@ -3225,7 +3372,7 @@ $('featRun').addEventListener('click', async () => {
       for (const f of cand) f.xic = { rt: new Float64Array(scans.length), y: new Float64Array(scans.length) };
       for (let k = 0; k < scans.length && !feat.stop; k++) {
         if (k % 5 === 0) { setStatus(`Features: extracting ion chromatograms, scan ${k + 1} / ${scans.length}`); $('prog').style.width = (k / scans.length * 100).toFixed(0) + '%'; }
-        const sp = await averageScans(rawState.raw, [scans[k].scan]), X = sp.mz, Yv = sp.y;
+        const sp = await avgCal(rawState.raw, [scans[k].scan]), X = sp.mz, Yv = sp.y;
         const sumIn = (a, b) => { let t = 0, n = 0; for (let i = lbArr(X, a), j = lbArr(X, b); i < j; i++) { t += Yv[i]; n++; } return [t, n]; };
         cand.forEach((f, fi) => {
           let sig = 0;
@@ -3260,7 +3407,7 @@ $('featRun').addEventListener('click', async () => {
       let c = cache.find(c => { const ov = Math.min(c.w[1], w[1]) - Math.max(c.w[0], w[0]); return ov >= 0.7 * Math.max(c.w[1] - c.w[0], w[1] - w[0]); });
       if (!c) {
         const sc = ms1.filter(e => e.rt >= w[0] - 1e-6 && e.rt <= w[1] + 1e-6); if (!sc.length) continue;
-        const sp = await averageScans(rawState.raw, sc.map(e => e.scan)), pr1 = prepFor(sp);
+        const sp = await avgCal(rawState.raw, sc.map(e => e.scan)), pr1 = prepFor(sp);
         const pp = { ...p1, fwhm: pr1.fwhm, gridStep: ($('gstep').value.trim().toLowerCase() === 'auto' || !$('gstep').value.trim()) ? Math.max(pr1.native, pr1.fwhm / 8) : +$('gstep').value };
         const r = await deconvolve(sp, pp, { mzMin: 0, mzMax: 0, step: pp.gridStep, smoothFWHM: pr1.smooth, baselineWidth: +$('base').value || 0 }, (d, n) => { $('prog').style.width = (d / n * 100).toFixed(0) + '%'; setStatus(`Features: confirming ${fi + 1} / ${Math.min(nConf, L0.length)} (RT ${w[0].toFixed(2)}–${w[1].toFixed(2)}), iteration ${d} / ${n}`); }, () => feat.stop);
         c = { w, peaks: pickPeaks(r.res.mass, r.res.S, { thresh: ui.thr, window: ui.win || 10, frac: ui.frac }) }; cache.push(c);
@@ -3381,7 +3528,7 @@ $('batchRun').addEventListener('click', async () => {
       if (!ms1.length) throw new Error('no MS1 scans');
       const win = mode === 'fixed' && fixed[1] > fixed[0] ? fixed : autoWindow(ms1);
       const scans = ms1.filter(e => e.rt >= win[0] && e.rt <= win[1]); if (!scans.length) throw new Error('no MS1 scans in the RT window');
-      const sp = await averageScans(raw, scans.map(e => e.scan));
+      const sp = await avgCal(raw, scans.map(e => e.scan));
       const pr = prepFor(sp);
       const p = { ...p0, fwhm: pr.fwhm, gridStep: ($('gstep').value.trim().toLowerCase() === 'auto' || !$('gstep').value.trim()) ? Math.max(pr.native, pr.fwhm / 8) : +$('gstep').value };
       const pre0 = { mzMin: 0, mzMax: 0, step: p.gridStep, smoothFWHM: pr.smooth, baselineWidth: +$('base').value || 0 };

@@ -76,6 +76,72 @@ function fitMono(q, raw, R, formula, analyzer, charges) {
   return { mono: s.mean, sd: s.sd, n: s.n, per, src, formula: f };
 }
 
+// Gaussian fit of a mass-domain region (MagTran-style "Gaussian deconvolution"): y ≈ b + Σ A_k·exp(−(x−μ_k)²/2σ_k²),
+// Levenberg–Marquardt on all parameters. A_k ≥ 0 and b ≥ 0 are enforced by clipping; σ_k is kept inside
+// [sMin, sMax]; with opts.shared one σ is fitted for all components. Returns components with area
+// fractions and formal standard errors from (JᵀJ)⁻¹·s² (formal only: deconvolved intensities are not
+// independent measurements).
+function fitGaussians(x, y, init, opts = {}) {
+  const n = x.length, K = init.length, shared = !!opts.shared, sMin = opts.sMin || 1e-3, sMax = opts.sMax || 1e9;
+  // parameter vector: [b, A1, μ1, (σ1), A2, μ2, (σ2), …, (σ)]
+  let P = [Math.max(0, Math.min(...y))]; for (const g of init) { P.push(g.A, g.mu); if (!shared) P.push(g.sigma); }
+  if (shared) P.push(init.reduce((a, g) => a + g.sigma, 0) / K);
+  const np = P.length, sig = (Q, k) => shared ? Q[np - 1] : Q[1 + 3 * k + 2], Ai = k => shared ? 1 + 2 * k : 1 + 3 * k;
+  const clamp = Q => { Q[0] = Math.max(0, Q[0]); for (let k = 0; k < K; k++) { const a = Ai(k); Q[a] = Math.max(0, Q[a]); Q[a + 1] = Math.min(x[n - 1], Math.max(x[0], Q[a + 1])); if (!shared) Q[a + 2] = Math.min(sMax, Math.max(sMin, Q[a + 2])); } if (shared) Q[np - 1] = Math.min(sMax, Math.max(sMin, Q[np - 1])); return Q; };
+  const model = Q => { const f = new Float64Array(n).fill(Q[0]); for (let k = 0; k < K; k++) { const a = Ai(k), A = Q[a], mu = Q[a + 1], s_ = sig(Q, k); for (let i = 0; i < n; i++) { const t = (x[i] - mu) / s_; if (t > -8 && t < 8) f[i] += A * Math.exp(-0.5 * t * t); } } return f; };
+  const ssr = f => { let s2 = 0; for (let i = 0; i < n; i++) s2 += (y[i] - f[i]) ** 2; return s2; };
+  const jac = Q => { const J = Array.from({ length: np }, () => new Float64Array(n)); J[0].fill(1);
+    for (let k = 0; k < K; k++) { const a = Ai(k), A = Q[a], mu = Q[a + 1], s_ = sig(Q, k), js = shared ? np - 1 : a + 2;
+      for (let i = 0; i < n; i++) { const d = x[i] - mu, t = d / s_; if (t <= -8 || t >= 8) continue; const e = Math.exp(-0.5 * t * t); J[a][i] = e; J[a + 1][i] += A * e * d / (s_ * s_); J[js][i] += A * e * d * d / (s_ * s_ * s_); } }
+    return J; };
+  const solve = (M, v) => { const m = v.length, A = M.map((r, i) => [...r, v[i]]); for (let c = 0; c < m; c++) { let p = c; for (let r = c + 1; r < m; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r; [A[c], A[p]] = [A[p], A[c]]; const d = A[c][c]; if (Math.abs(d) < 1e-300) return null; for (let r = 0; r < m; r++) { if (r === c) continue; const f = A[r][c] / d; for (let k = c; k <= m; k++) A[r][k] -= f * A[c][k]; } } return A.map((r, i) => r[m] / r[i]); };
+  P = clamp(P); let f = model(P), S0 = ssr(f), lam = 1e-3, it = 0, conv = false;
+  for (; it < (opts.maxIter || 200) && !conv; it++) {
+    const J = jac(P), r = Float64Array.from(y, (v, i) => v - f[i]);
+    const JTJ = Array.from({ length: np }, (_, a) => Array.from({ length: np }, (_, b) => { let s2 = 0; const Ja = J[a], Jb = J[b]; for (let i = 0; i < n; i++) s2 += Ja[i] * Jb[i]; return s2; }));
+    const JTr = Array.from({ length: np }, (_, a) => { let s2 = 0; for (let i = 0; i < n; i++) s2 += J[a][i] * r[i]; return s2; });
+    let improved = false;
+    for (let tries = 0; tries < 12; tries++) {
+      const M = JTJ.map((row, a) => row.map((v, b) => a === b ? v * (1 + lam) + 1e-12 : v)), dP = solve(M, JTr);
+      if (!dP) { lam *= 10; continue; }
+      const Q = clamp(P.map((v, i) => v + dP[i])), fq = model(Q), S1 = ssr(fq);
+      if (S1 < S0) { const rel = (S0 - S1) / (S0 || 1); P = Q; f = fq; S0 = S1; lam = Math.max(1e-9, lam / 3); improved = true; if (rel < 1e-9) conv = true; break; }
+      lam *= 4;
+    }
+    if (!improved) break;
+  }
+  // formal standard errors
+  const J = jac(P), JTJ = Array.from({ length: np }, (_, a) => Array.from({ length: np }, (_, b) => { let s2 = 0; for (let i = 0; i < n; i++) s2 += J[a][i] * J[b][i]; return s2; }));
+  const s2 = S0 / Math.max(1, n - np), se = new Array(np).fill(NaN);
+  for (let a = 0; a < np; a++) { const e = new Array(np).fill(0); e[a] = 1; const c = solve(JTJ, e); if (c) se[a] = Math.sqrt(Math.max(0, c[a] * s2)); }
+  let mean = 0; for (const v of y) mean += v; mean /= n; let st = 0; for (const v of y) st += (v - mean) ** 2;
+  const comps = []; for (let k = 0; k < K; k++) { const a = Ai(k), sg = sig(P, k); comps.push({ mu: P[a + 1], muSE: se[a + 1], A: P[a], sigma: sg, fwhm: 2.35482 * sg, area: P[a] * sg * Math.sqrt(2 * Math.PI) }); }
+  const tot = comps.reduce((a, c) => a + c.area, 0); for (const c of comps) c.pct = tot > 0 ? c.area / tot * 100 : 0;
+  comps.sort((a, b) => a.mu - b.mu);
+  return { comps, baseline: P[0], r2: 1 - S0 / (st || 1), fit: f, iter: it, shared };
+}
+// Linear m/z recalibration (MagTran-style): reference m/z values are matched to the most intense
+// point within ±tolPpm of each, refined to the half-height centroid; ref = a + b·obs by least squares
+// (one reference: offset only). Returns the fit, residuals (ppm) and the relative standard deviation.
+function calibrateLinear(mz, y, refs, tolPpm) {
+  const pts = [];
+  for (const r of refs) {
+    const tol = r * tolPpm * 1e-6; let lo = lbF(mz, r - tol), hi = lbF(mz, r + tol), k = -1;
+    for (let i = lo; i < hi; i++) if (k < 0 || y[i] > y[k]) k = i;
+    if (k < 0 || !(y[k] > 0)) continue;
+    let l = k, h = k; while (l > 0 && y[l - 1] >= y[k] / 2 && y[l - 1] <= y[l]) l--; while (h < mz.length - 1 && y[h + 1] >= y[k] / 2 && y[h + 1] <= y[h]) h++;
+    let w = 0, m = 0; for (let i = l; i <= h; i++) { w += y[i]; m += mz[i] * y[i]; }
+    pts.push({ ref: r, obs: m / w, height: y[k] });
+  }
+  if (!pts.length) return { n: 0, pts };
+  let a, b;
+  if (pts.length === 1) { b = 1; a = pts[0].ref - pts[0].obs; }
+  else { const N = pts.length, sx = pts.reduce((s, p) => s + p.obs, 0), sy = pts.reduce((s, p) => s + p.ref, 0), sxx = pts.reduce((s, p) => s + p.obs * p.obs, 0), sxy = pts.reduce((s, p) => s + p.obs * p.ref, 0); b = (N * sxy - sx * sy) / (N * sxx - sx * sx); a = (sy - b * sx) / N; }
+  for (const p of pts) { p.before = (p.obs - p.ref) / p.ref * 1e6; p.after = (a + b * p.obs - p.ref) / p.ref * 1e6; }
+  const rsd = pts.length > 2 ? Math.sqrt(pts.reduce((s, p) => s + p.after ** 2, 0) / (pts.length - 2)) : NaN;
+  return { n: pts.length, a, b, rsd, pts };
+}
+
 // Adduct ladders: mass differences that recur between peaks of one spectrum. For every pair of real
 // (non-harmonic) peaks 4–600 Da apart the difference heavier − lighter is collected; differences
 // within 2·tol are clustered. A step is a ladder when it links ≥ 2 different lighter peaks, or forms a
@@ -291,4 +357,4 @@ function makeZip(files) {
 function b64enc(ta) { const u8 = new Uint8Array(ta.buffer, ta.byteOffset, ta.byteLength); let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
 function b64dec(str, Type) { const bin = atob(str), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); return new Type(u8.buffer); }
 
-if (typeof module !== 'undefined') module.exports = { findLadders, libMerge, linkFeatures, envelopeCheck, median, meanSD, chargeMasses, rawResolution, fwhmAt, fitMono, composition, makeZip };
+if (typeof module !== 'undefined') module.exports = { fitGaussians, calibrateLinear, findLadders, libMerge, linkFeatures, envelopeCheck, median, meanSD, chargeMasses, rawResolution, fwhmAt, fitMono, composition, makeZip };
