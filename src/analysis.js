@@ -76,6 +76,71 @@ function fitMono(q, raw, R, formula, analyzer, charges) {
   return { mono: s.mean, sd: s.sd, n: s.n, per, src, formula: f };
 }
 
+// Adduct ladders: mass differences that recur between peaks of one spectrum. For every pair of real
+// (non-harmonic) peaks 4–600 Da apart the difference heavier − lighter is collected; differences
+// within 2·tol are clustered. A step is a ladder when it links ≥ 2 different lighter peaks, or forms a
+// chain (M, M+Δ, M+2Δ). Steps are named from the modification table (single entries or 2×) when one
+// lies within 2·tol. lib = cross-run library ({steps:[{d, runs, name}]}) is consulted only for names.
+// Chance coincidences are common with few peaks, so each step is tested: with Np pairs spread over
+// 596 Da, the number of other pairs falling in a 2·tol window is Poisson(λ = (Np−1)·2·tol/596); the
+// expected number of steps this good by chance is E = Np·P(X ≥ pairs−1). Kept if E < 0.05, or < 0.5
+// when the step matches a known adduct/modification. Pairs of peaks that both match expected species
+// whose masses differ by the same amount (e.g. two misincorporation products) are species
+// differences, not adducts, and are left out (speciesMasses = masses of the expected species).
+function findLadders(peaks, tol, mods, lib, speciesMasses) {
+  const P = peaks.map((q, i) => ({ q, i })).filter(o => !/harmonic/.test(o.q.flag || ''));
+  const SM = (speciesMasses || []).slice().sort((a, b) => a - b);
+  const isSp = m => { let lo = 0, hi = SM.length; while (lo < hi) { const k = (lo + hi) >> 1; if (SM[k] < m - tol) lo = k + 1; else hi = k; } return lo < SM.length && SM[lo] <= m + tol; };
+  const pairs = [];
+  for (let a = 0; a < P.length; a++) for (let b = 0; b < P.length; b++) {
+    const d = P[b].q.avg - P[a].q.avg; if (!(d >= 4 && d <= 600)) continue;
+    if (SM.length && isSp(P[a].q.avg) && isSp(P[b].q.avg)) continue;
+    pairs.push({ lo: P[a].i, hi: P[b].i, d });
+  }
+  const Np = pairs.length, lam = Math.max(1e-9, (Np - 1) * 2 * tol / 596);
+  const pois = k => { if (k <= 0) return 1; let t = Math.exp(-lam), c = t; for (let i = 1; i < k; i++) { t *= lam / i; c += t; } return Math.max(0, 1 - c); };
+  pairs.sort((x, y) => x.d - y.d);
+  const tc = 2 * tol, cl = [];
+  for (const pr of pairs) { const c = cl[cl.length - 1]; if (c && pr.d - c.d0 <= tc) c.m.push(pr); else cl.push({ d0: pr.d, m: [pr] }); }
+  const steps = [];
+  for (const c of cl) {
+    const bases = new Set(c.m.map(x => x.lo)), his = new Set(c.m.map(x => x.hi));
+    const chain = c.m.some(x => his.has(x.lo));
+    if (bases.size < 2 && !chain) continue;
+    const w = c.m.reduce((a, x) => a + Math.min(peaks[x.lo].area, peaks[x.hi].area), 0);
+    const d = c.m.reduce((a, x) => a + x.d * Math.min(peaks[x.lo].area, peaks[x.hi].area), 0) / (w || 1);
+    const sd = c.m.length > 1 ? Math.sqrt(c.m.reduce((a, x) => a + (x.d - d) ** 2, 0) / (c.m.length - 1)) : 0;
+    let name = '', bd = tc;
+    for (const m of mods || []) { if (!Number.isFinite(m.d)) continue; for (const k of [1, 2]) { const e = Math.abs(k * m.d - d); if (e <= bd) { bd = e; name = (k === 2 ? '2× ' : '') + m.n; } } }
+    const L = lib && lib.steps ? lib.steps.find(t => Math.abs(t.d - d) <= tc) : null;
+    const E = Np * pois(c.m.length - 1);
+    if (E >= (name || (L && L.runs >= 2) ? 0.5 : 0.05)) continue;
+    steps.push({ d, sd, n: bases.size, chain, pairs: c.m.map(x => [x.lo, x.hi]), weight: w, name, libRuns: L ? L.runs : 0, E });
+  }
+  steps.sort((a, b) => b.n - a.n || b.weight - a.weight);
+  // a peak is a ladder member if it is the heavier partner of a pair in a ladder step
+  const links = new Map();
+  for (const st of steps) for (const [lo, hi] of st.pairs) if (!links.has(hi)) links.set(hi, { base: lo, step: st });
+  return { steps, links };
+}
+// merge one run's ladder steps (n ≥ 2 or chains) into the cross-run library. "runs" counts distinct
+// files: re-analysing the same file updates the step but does not count again.
+function libMerge(lib, steps, runName, tol) {
+  lib = lib && lib.steps ? lib : { version: 1, runs: 0, files: [], steps: [] };
+  lib.files = lib.files || []; const key = runName || ('run ' + new Date().toISOString());
+  if (!lib.files.includes(key)) lib.files.push(key);
+  lib.runs = lib.files.length;
+  for (const s of steps) {
+    let t = lib.steps.find(t => Math.abs(t.d - s.d) <= 2 * tol);
+    if (!t) { t = { d: s.d, runs: 0, name: s.name || '', files: [] }; lib.steps.push(t); }
+    if (!t.files.includes(key)) { t.d = (t.d * t.runs + s.d) / (t.runs + 1); t.runs++; t.files.push(key); }
+    if (!t.name && s.name) t.name = s.name;
+    t.last = new Date().toISOString().slice(0, 10);
+  }
+  lib.steps.sort((a, b) => b.runs - a.runs || a.d - b.d);
+  return lib;
+}
+
 // LC feature linking. segs: [{rt, rt0, rt1, dur, peaks:[{avg, area, flag}]}] in RT order. A peak joins
 // the open feature with the nearest mass within tolDa that was seen in one of the previous maxGap+1
 // segments; otherwise it starts a new feature. Feature mass = area-weighted mean over its segments;
@@ -226,4 +291,4 @@ function makeZip(files) {
 function b64enc(ta) { const u8 = new Uint8Array(ta.buffer, ta.byteOffset, ta.byteLength); let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
 function b64dec(str, Type) { const bin = atob(str), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); return new Type(u8.buffer); }
 
-if (typeof module !== 'undefined') module.exports = { linkFeatures, envelopeCheck, median, meanSD, chargeMasses, rawResolution, fwhmAt, fitMono, composition, makeZip };
+if (typeof module !== 'undefined') module.exports = { findLadders, libMerge, linkFeatures, envelopeCheck, median, meanSD, chargeMasses, rawResolution, fwhmAt, fitMono, composition, makeZip };

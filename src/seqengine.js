@@ -259,8 +259,8 @@ function annotateWithSpecies(peaks, species, mods, o) {
       const need = M - (mono ? sp.mono : sp.mass);
       if (Math.abs(need) <= tol) { const e = need / (tol / 2), c = sp.prior + 0.5 * e * e; if (c < b) b = c; }
       for (let i = lbD(need - tol); i < ds.length && ds[i] <= need + tol; i++) {
-        const cd = cand[i]; if (sp.prior + cd.pen >= b) continue; if (!siteOK(cd, sp)) continue;
-        const e = (need - cd[key]) / (tol / 2), c = sp.prior + cd.pen + 0.5 * e * e; if (c < b) b = c;
+        const cd = cand[i], pen = lrn(cd, tol) ? 1 : cd.pen; if (sp.prior + pen >= b) continue; if (!siteOK(cd, sp)) continue;
+        const e = (need - cd[key]) / (tol / 2), c = sp.prior + pen + 0.5 * e * e; if (c < b) b = c;
       }
     }
     return b;
@@ -269,14 +269,18 @@ function annotateWithSpecies(peaks, species, mods, o) {
   // itself. p = chance that a mass with no relation to this protein, in the same neighbourhood and
   // searched the same way, scores at least as well as the best assignment.
   const nDec = o.decoys == null ? 200 : o.decoys, span = o.decoySpan || 300;
+  // learned adduct steps (ladders in this spectrum or the user's library): a single modification
+  // matching one is scored as common
+  const learned = (o.learned || []).filter(Number.isFinite);
+  const lrn = (c, tol) => c.n === 1 && learned.some(d => Math.abs(c[key] - d) <= tol);
   const out = peaks.map(q => {
     const hits = [], M = mono ? q.mono : q.avg, tol = mono ? o.ppm * 1e-6 * M : o.tol;
     for (const sp of species) {
       const need = M - (mono ? sp.mono : sp.mass);
       if (Math.abs(need) <= tol) hits.push(scoreHit({ n: 0, pen: 0, rare: false, prior: sp.prior, err: need, ppm: need / M * 1e6, sp, f: sp.formula, text: sp.label, short: sp.short || (sp.main ? 'expected' : sp.label) }, tol));
       for (let i = lbD(need - tol); i < ds.length && ds[i] <= need + tol; i++) {
-        const c = cand[i]; if (!siteOK(c, sp)) continue;
-        hits.push(scoreHit({ n: c.n, pen: c.pen, rare: c.rare, prior: sp.prior, err: need - c[key], ppm: (need - c[key]) / M * 1e6, sp, f: sp.formula && c.f ? fAdd(sp.formula, c.f) : null, text: sp.label + ' + ' + c.text, short: ((sp.short ? sp.short + ' ' : '') + c.short).trim() }, tol));
+        const c = cand[i]; if (!siteOK(c, sp)) continue; const L = lrn(c, tol);
+        hits.push(scoreHit({ n: c.n, pen: L ? 1 : c.pen, rare: L ? false : c.rare, learned: L, prior: sp.prior, err: need - c[key], ppm: (need - c[key]) / M * 1e6, sp, f: sp.formula && c.f ? fAdd(sp.formula, c.f) : null, text: sp.label + ' + ' + c.text, short: ((sp.short ? sp.short + ' ' : '') + c.short).trim() }, tol));
       }
     }
     hits.sort((a, b) => a.cost - b.cost || Math.abs(a.err) - Math.abs(b.err));

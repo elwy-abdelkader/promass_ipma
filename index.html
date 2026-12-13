@@ -294,6 +294,20 @@ tbody tr{cursor:pointer}
     <div class="scroll"><table><thead><tr><th>z</th><th>m/z centroid</th><th>Mass (Da)</th><th>Δ mean (Da)</th><th>Rel. intensity</th><th>Mono fit (Da)</th><th>Used</th></tr></thead><tbody id="zBody"></tbody></table></div>
   </section>
 
+  <section class="panel" id="ladPanel" hidden>
+    <div class="ph"><h2>Adduct ladders (recurring mass differences)</h2><div class="tools"><button class="btn" id="ladCsv">CSV</button></div></div>
+    <p class="hint" id="ladInfo"></p>
+    <div class="scroll"><table><thead><tr><th>Step Δ (Da)</th><th>± SD</th><th>Lighter peaks linked</th><th>Chain</th><th class="l">Pairs (peak → peak)</th><th class="l">Matches</th><th>E (chance)</th><th>Seen in runs (library)</th></tr></thead><tbody id="ladBody"></tbody></table></div>
+    <details style="margin-top:8px"><summary><b>Private adduct library</b> (cross-run memory)</summary>
+      <label class="chk"><input type="checkbox" id="ladRemember"> Remember ladders found in each run, in this browser only</label>
+      <label class="chk"><input type="checkbox" id="ladUse" checked> Treat steps seen in ≥ 2 different files as common adducts when scoring</label>
+      <div class="rtrow"><button class="btn" id="ladExport" type="button">Export library (.json)</button><label class="btn" style="cursor:pointer">Import library<input type="file" id="ladImport" accept=".json,application/json" hidden></label><button class="btn" id="ladClear" type="button">Clear library</button></div>
+      <p class="hint" id="ladLibInfo"></p>
+      <div class="scroll"><table><thead><tr><th>Step Δ (Da)</th><th>Runs</th><th class="l">Name</th><th>Last seen</th><th class="l">Files</th></tr></thead><tbody id="ladLibBody"></tbody></table></div>
+      <p class="hint">Private: the library lives only in this browser's local storage on this computer, and in any file you export. Nothing is uploaded; the web page itself only serves code. Clearing the browser's site data deletes the in-browser copy, so export it to keep it.</p>
+    </details>
+  </section>
+
   <section class="panel" id="compPanel" hidden>
     <div class="ph"><h2>Composition (from peak areas)</h2><div class="tools"><label class="chk" style="margin:0"><input type="checkbox" id="compTent"> Include tentative</label><button class="btn" id="compCsv">CSV</button></div></div>
     <div id="compBody" class="comp"></div>
@@ -327,7 +341,7 @@ tbody tr{cursor:pointer}
 </footer>
 
 <script>
-const APP_VERSION = 'v1.4.1', APP_DATE = '2026-12-13', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
+const APP_VERSION = 'v1.5.0', APP_DATE = '2026-12-13', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
 document.getElementById('appVer').textContent = `Version ${APP_VERSION} (${APP_DATE})`;
 // ===== Data and functions from ProMass2 (elwy-abdelkader/ProMass2) =====
 const RES = {
@@ -1712,8 +1726,8 @@ function annotateWithSpecies(peaks, species, mods, o) {
       const need = M - (mono ? sp.mono : sp.mass);
       if (Math.abs(need) <= tol) { const e = need / (tol / 2), c = sp.prior + 0.5 * e * e; if (c < b) b = c; }
       for (let i = lbD(need - tol); i < ds.length && ds[i] <= need + tol; i++) {
-        const cd = cand[i]; if (sp.prior + cd.pen >= b) continue; if (!siteOK(cd, sp)) continue;
-        const e = (need - cd[key]) / (tol / 2), c = sp.prior + cd.pen + 0.5 * e * e; if (c < b) b = c;
+        const cd = cand[i], pen = lrn(cd, tol) ? 1 : cd.pen; if (sp.prior + pen >= b) continue; if (!siteOK(cd, sp)) continue;
+        const e = (need - cd[key]) / (tol / 2), c = sp.prior + pen + 0.5 * e * e; if (c < b) b = c;
       }
     }
     return b;
@@ -1722,14 +1736,18 @@ function annotateWithSpecies(peaks, species, mods, o) {
   // itself. p = chance that a mass with no relation to this protein, in the same neighbourhood and
   // searched the same way, scores at least as well as the best assignment.
   const nDec = o.decoys == null ? 200 : o.decoys, span = o.decoySpan || 300;
+  // learned adduct steps (ladders in this spectrum or the user's library): a single modification
+  // matching one is scored as common
+  const learned = (o.learned || []).filter(Number.isFinite);
+  const lrn = (c, tol) => c.n === 1 && learned.some(d => Math.abs(c[key] - d) <= tol);
   const out = peaks.map(q => {
     const hits = [], M = mono ? q.mono : q.avg, tol = mono ? o.ppm * 1e-6 * M : o.tol;
     for (const sp of species) {
       const need = M - (mono ? sp.mono : sp.mass);
       if (Math.abs(need) <= tol) hits.push(scoreHit({ n: 0, pen: 0, rare: false, prior: sp.prior, err: need, ppm: need / M * 1e6, sp, f: sp.formula, text: sp.label, short: sp.short || (sp.main ? 'expected' : sp.label) }, tol));
       for (let i = lbD(need - tol); i < ds.length && ds[i] <= need + tol; i++) {
-        const c = cand[i]; if (!siteOK(c, sp)) continue;
-        hits.push(scoreHit({ n: c.n, pen: c.pen, rare: c.rare, prior: sp.prior, err: need - c[key], ppm: (need - c[key]) / M * 1e6, sp, f: sp.formula && c.f ? fAdd(sp.formula, c.f) : null, text: sp.label + ' + ' + c.text, short: ((sp.short ? sp.short + ' ' : '') + c.short).trim() }, tol));
+        const c = cand[i]; if (!siteOK(c, sp)) continue; const L = lrn(c, tol);
+        hits.push(scoreHit({ n: c.n, pen: L ? 1 : c.pen, rare: L ? false : c.rare, learned: L, prior: sp.prior, err: need - c[key], ppm: (need - c[key]) / M * 1e6, sp, f: sp.formula && c.f ? fAdd(sp.formula, c.f) : null, text: sp.label + ' + ' + c.text, short: ((sp.short ? sp.short + ' ' : '') + c.short).trim() }, tol));
       }
     }
     hits.sort((a, b) => a.cost - b.cost || Math.abs(a.err) - Math.abs(b.err));
@@ -1834,6 +1852,71 @@ function fitMono(q, raw, R, formula, analyzer, charges) {
   for (const p of good) p.out = Math.abs(p.mono - med) > lim;
   const s = meanSD(good.filter(p => !p.out).map(p => p.mono));
   return { mono: s.mean, sd: s.sd, n: s.n, per, src, formula: f };
+}
+
+// Adduct ladders: mass differences that recur between peaks of one spectrum. For every pair of real
+// (non-harmonic) peaks 4–600 Da apart the difference heavier − lighter is collected; differences
+// within 2·tol are clustered. A step is a ladder when it links ≥ 2 different lighter peaks, or forms a
+// chain (M, M+Δ, M+2Δ). Steps are named from the modification table (single entries or 2×) when one
+// lies within 2·tol. lib = cross-run library ({steps:[{d, runs, name}]}) is consulted only for names.
+// Chance coincidences are common with few peaks, so each step is tested: with Np pairs spread over
+// 596 Da, the number of other pairs falling in a 2·tol window is Poisson(λ = (Np−1)·2·tol/596); the
+// expected number of steps this good by chance is E = Np·P(X ≥ pairs−1). Kept if E < 0.05, or < 0.5
+// when the step matches a known adduct/modification. Pairs of peaks that both match expected species
+// whose masses differ by the same amount (e.g. two misincorporation products) are species
+// differences, not adducts, and are left out (speciesMasses = masses of the expected species).
+function findLadders(peaks, tol, mods, lib, speciesMasses) {
+  const P = peaks.map((q, i) => ({ q, i })).filter(o => !/harmonic/.test(o.q.flag || ''));
+  const SM = (speciesMasses || []).slice().sort((a, b) => a - b);
+  const isSp = m => { let lo = 0, hi = SM.length; while (lo < hi) { const k = (lo + hi) >> 1; if (SM[k] < m - tol) lo = k + 1; else hi = k; } return lo < SM.length && SM[lo] <= m + tol; };
+  const pairs = [];
+  for (let a = 0; a < P.length; a++) for (let b = 0; b < P.length; b++) {
+    const d = P[b].q.avg - P[a].q.avg; if (!(d >= 4 && d <= 600)) continue;
+    if (SM.length && isSp(P[a].q.avg) && isSp(P[b].q.avg)) continue;
+    pairs.push({ lo: P[a].i, hi: P[b].i, d });
+  }
+  const Np = pairs.length, lam = Math.max(1e-9, (Np - 1) * 2 * tol / 596);
+  const pois = k => { if (k <= 0) return 1; let t = Math.exp(-lam), c = t; for (let i = 1; i < k; i++) { t *= lam / i; c += t; } return Math.max(0, 1 - c); };
+  pairs.sort((x, y) => x.d - y.d);
+  const tc = 2 * tol, cl = [];
+  for (const pr of pairs) { const c = cl[cl.length - 1]; if (c && pr.d - c.d0 <= tc) c.m.push(pr); else cl.push({ d0: pr.d, m: [pr] }); }
+  const steps = [];
+  for (const c of cl) {
+    const bases = new Set(c.m.map(x => x.lo)), his = new Set(c.m.map(x => x.hi));
+    const chain = c.m.some(x => his.has(x.lo));
+    if (bases.size < 2 && !chain) continue;
+    const w = c.m.reduce((a, x) => a + Math.min(peaks[x.lo].area, peaks[x.hi].area), 0);
+    const d = c.m.reduce((a, x) => a + x.d * Math.min(peaks[x.lo].area, peaks[x.hi].area), 0) / (w || 1);
+    const sd = c.m.length > 1 ? Math.sqrt(c.m.reduce((a, x) => a + (x.d - d) ** 2, 0) / (c.m.length - 1)) : 0;
+    let name = '', bd = tc;
+    for (const m of mods || []) { if (!Number.isFinite(m.d)) continue; for (const k of [1, 2]) { const e = Math.abs(k * m.d - d); if (e <= bd) { bd = e; name = (k === 2 ? '2× ' : '') + m.n; } } }
+    const L = lib && lib.steps ? lib.steps.find(t => Math.abs(t.d - d) <= tc) : null;
+    const E = Np * pois(c.m.length - 1);
+    if (E >= (name || (L && L.runs >= 2) ? 0.5 : 0.05)) continue;
+    steps.push({ d, sd, n: bases.size, chain, pairs: c.m.map(x => [x.lo, x.hi]), weight: w, name, libRuns: L ? L.runs : 0, E });
+  }
+  steps.sort((a, b) => b.n - a.n || b.weight - a.weight);
+  // a peak is a ladder member if it is the heavier partner of a pair in a ladder step
+  const links = new Map();
+  for (const st of steps) for (const [lo, hi] of st.pairs) if (!links.has(hi)) links.set(hi, { base: lo, step: st });
+  return { steps, links };
+}
+// merge one run's ladder steps (n ≥ 2 or chains) into the cross-run library. "runs" counts distinct
+// files: re-analysing the same file updates the step but does not count again.
+function libMerge(lib, steps, runName, tol) {
+  lib = lib && lib.steps ? lib : { version: 1, runs: 0, files: [], steps: [] };
+  lib.files = lib.files || []; const key = runName || ('run ' + new Date().toISOString());
+  if (!lib.files.includes(key)) lib.files.push(key);
+  lib.runs = lib.files.length;
+  for (const s of steps) {
+    let t = lib.steps.find(t => Math.abs(t.d - s.d) <= 2 * tol);
+    if (!t) { t = { d: s.d, runs: 0, name: s.name || '', files: [] }; lib.steps.push(t); }
+    if (!t.files.includes(key)) { t.d = (t.d * t.runs + s.d) / (t.runs + 1); t.runs++; t.files.push(key); }
+    if (!t.name && s.name) t.name = s.name;
+    t.last = new Date().toISOString().slice(0, 10);
+  }
+  lib.steps.sort((a, b) => b.runs - a.runs || a.d - b.d);
+  return lib;
 }
 
 // LC feature linking. segs: [{rt, rt0, rt1, dur, peaks:[{avg, area, flag}]}] in RT order. A peak joins
@@ -2496,6 +2579,7 @@ async function runDeconv() {
     st.fit100 = r.yhat.map(v => v * 100);
     mapState.x0 = r.mass[0]; mapState.x1 = r.mass[r.mass.length - 1];
     pick(); massP.d = null; drawMass(false); drawMz(true); renderMap();
+    if (!out.stopped && $('ladRemember').checked && st.ladder) { const ok = st.ladder.steps.filter(t => t.n >= 2 || t.chain); if (ok.length) { libSave(libMerge(libLoad(), ok, st.name || '', Math.max(readUI().tol, 0.5))); renderLib(); } }
     setStatus(`${out.stopped ? 'Stopped' : 'Done'} after ${r.iter} iterations in ${st.time.toFixed(1)} s. Fit R² = ${r.r2.toFixed(4)}.` + (st.monoNote ? ' ' + st.monoNote : ''));
   } catch (e) { setStatus(e.message || String(e), true); }
   st.running = false; $('runBtn').disabled = false; $('stopBtn').disabled = true; $('prog').style.width = '0%';
@@ -2664,16 +2748,26 @@ function renderEnv() {
   $('envSum').textContent = `Result: ${q.env.summary}${q.env.shapeInfo ? '; ' + q.env.shapeInfo : ''}. Accuracy assumed ±${q.env.accPpm} ppm (2σ).`;
   $('envBody').innerHTML = q.env.rows.map(r => `<tr><td class="l">${esc(r.text)}</td><td>${fmt(r.theo, 4)}</td><td>${fmt(r.fit, 4)}</td><td>${r.ppm >= 0 ? '+' : ''}${r.ppm.toFixed(1)}</td><td>${r.z.toFixed(1)}</td><td>${r.cos.toFixed(3)}</td><td><span class="tier ${r.verdict === 'consistent' ? 'c' : r.verdict === 'marginal' ? 't' : 'u'}">${r.verdict}</span></td></tr>`).join('') || '<tr><td colspan="7">No candidate with a formula.</td></tr>';
 }
+// ---- adduct ladders and the private cross-run library (localStorage + exported JSON) ----
+const LIB_KEY = 'promass_ipma_adduct_library_v1';
+function libLoad() { try { return JSON.parse(localStorage.getItem(LIB_KEY) || 'null'); } catch (e) { return null; } }
+function libSave(l) { try { if (l) localStorage.setItem(LIB_KEY, JSON.stringify(l)); else localStorage.removeItem(LIB_KEY); return true; } catch (e) { return false; } }
+function learnedSteps(ui) {
+  const own = st.ladder ? st.ladder.steps.filter(t => t.n >= 2 || t.chain).map(t => t.d) : [];
+  const lib = $('ladUse').checked ? ((libLoad() || {}).steps || []).filter(t => t.runs >= 2).map(t => t.d) : [];
+  return [...own, ...lib];
+}
 function annotate(peaks, ui) {
   for (const q of peaks) q.mod = null;
+  st.ladder = peaks.length > 1 ? findLadders(peaks, Math.max(ui.tol, 0.5), ui.mods, libLoad(), ui.seqAnnot ? ui.species.filter(x => x.prior <= 2).map(x => x.mass) : null) : null;
   if (!ui.modOn || !peaks.length) return;
   if (ui.seqAnnot && ui.species.length) {
-    const main = ui.species[0], mods = ui.mods.filter(m => !DUPN.has(m.n));
-    const res = annotateWithSpecies(peaks, ui.species, mods, { tol: ui.tol, depth: ui.depth, topN: ui.topN });
+    const main = ui.species[0], mods = ui.mods.filter(m => !DUPN.has(m.n)), learned = learnedSteps(ui);
+    const res = annotateWithSpecies(peaks, ui.species, mods, { tol: ui.tol, depth: ui.depth, topN: ui.topN, learned });
     peaks.forEach((q, i) => { q.mod = { delta: q.avg - main.mass, ref: main.mass, useTheo: true, isRef: false, seq: true, matches: res[i].matches, alts: res[i].alts, tier: res[i].tier }; });
     const mp = peaks.filter(q => Number.isFinite(q.mono));
     if (ui.mono && mp.length && main.mono) {
-      const rm = annotateWithSpecies(mp, ui.species, mods, { ppm: ui.monoTol, mono: true, depth: ui.depth, topN: ui.topN });
+      const rm = annotateWithSpecies(mp, ui.species, mods, { ppm: ui.monoTol, mono: true, depth: ui.depth, topN: ui.topN, learned });
       mp.forEach((q, i) => { q.mod.monoMatches = rm[i].matches; q.mod.monoAlts = rm[i].alts; q.mod.monoDelta = q.mono - main.mono; });
     }
     return;
@@ -2689,8 +2783,43 @@ function pick() {
   const out = analysePeaks(st.res, st.pre, st.params, st.raw, readUI());
   st.peaks = out.peaks; st.monoNote = out.note;
   st.sel = st.peaks.length ? st.peaks.reduce((bi, q, i, a) => q.height > a[bi].height ? i : bi, 0) : -1;
-  renderTable(); renderKpis(); renderZ(); renderEnv(); renderComp(); renderCmp(); renderSpecies();
+  renderTable(); renderKpis(); renderZ(); renderEnv(); renderComp(); renderCmp(); renderSpecies(); renderLadders();
 }
+function renderLadders() {
+  const L = st.ladder; $('ladPanel').hidden = !st.res;
+  if (!st.res) return;
+  const S = L ? L.steps : [];
+  $('ladInfo').textContent = S.length ? `${S.length} recurring mass difference${S.length > 1 ? 's' : ''} between peaks (4–600 Da, clustered within 2 × the mass tolerance) that occur more often than chance: E = expected number of such steps among random pairs (kept if E < 0.05, or < 0.5 for a known adduct). Differences between two expected species are excluded. Recurring steps are scored as common adducts when assigning peaks.` : 'No recurring mass difference between peaks: no peak here is supported as a member of an adduct series.';
+  $('ladBody').innerHTML = S.map(t => `<tr><td><b>${t.d >= 0 ? '+' : ''}${t.d.toFixed(2)}</b></td><td>${t.pairs.length > 1 ? t.sd.toFixed(2) : '–'}</td><td>${t.n}</td><td>${t.chain ? 'yes' : '–'}</td><td class="l">${t.pairs.slice(0, 6).map(([a, b]) => `${a + 1}→${b + 1}`).join(', ')}${t.pairs.length > 6 ? ' …' : ''}</td><td class="l">${esc(t.name || 'unknown')}</td><td>${t.E < 0.001 ? '<0.001' : t.E.toFixed(3)}</td><td>${t.libRuns || '–'}</td></tr>`).join('');
+  renderLib();
+}
+function renderLib() {
+  const l = libLoad(), S = l && l.steps ? l.steps : [];
+  $('ladLibInfo').textContent = S.length ? `${S.length} steps from ${l.runs} run${l.runs > 1 ? 's' : ''}.` : 'Library empty.';
+  $('ladLibBody').innerHTML = S.map(t => `<tr><td>${t.d >= 0 ? '+' : ''}${t.d.toFixed(2)}</td><td>${t.runs}</td><td class="l">${esc(t.name || 'unknown')}</td><td>${esc(t.last || '')}</td><td class="l">${esc((t.files || []).slice(-10).join(', '))}${(t.files || []).length > 10 ? ' …' : ''}</td></tr>`).join('');
+}
+$('ladRemember').checked = localStorage.getItem(LIB_KEY + '_on') === '1';
+$('ladRemember').addEventListener('change', () => { try { localStorage.setItem(LIB_KEY + '_on', $('ladRemember').checked ? '1' : '0'); } catch (e) {} });
+$('ladUse').addEventListener('change', reassign);
+$('ladExport').addEventListener('click', () => { const l = libLoad(); if (!l) return setStatus('The adduct library is empty.', true); save('adduct_library_' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(l, null, 1)); });
+$('ladImport').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { const l = JSON.parse(await f.text()); if (!l || !Array.isArray(l.steps)) throw new Error('Not an adduct library file.');
+    const cur = libLoad();
+    if (cur && cur.steps.length) { // merge: keep the larger run count for matching steps
+      for (const t of l.steps) { const m = cur.steps.find(u => Math.abs(u.d - t.d) <= 1); if (m) { m.runs = Math.max(m.runs, t.runs); m.name = m.name || t.name; m.files = [...new Set([...(m.files || []), ...(t.files || [])])].slice(-20); } else cur.steps.push(t); }
+      cur.runs = Math.max(cur.runs, l.runs || 0); libSave(cur);
+    } else libSave(l);
+    renderLib(); reassign(); setStatus('Adduct library imported.');
+  } catch (err) { setStatus(err.message || String(err), true); }
+  e.target.value = '';
+});
+$('ladClear').addEventListener('click', () => { libSave(null); renderLib(); reassign(); setStatus('Adduct library cleared from this browser.'); });
+$('ladCsv').addEventListener('click', () => {
+  const S = st.ladder ? st.ladder.steps : []; const rows = [['step_Da', 'sd_Da', 'lighter_peaks', 'chain', 'pairs', 'match', 'library_runs']];
+  for (const t of S) rows.push([t.d.toFixed(3), t.sd.toFixed(3), t.n, t.chain ? 1 : 0, '"' + t.pairs.map(([a, b]) => `${a + 1}>${b + 1}`).join(' ') + '"', '"' + (t.name || '') + '"', t.libRuns || 0]);
+  save((st.name || 'spectrum').replace(/\.[^.]+$/, '') + '_ladders.csv', rows.map(r => r.join(',')).join('\n'));
+});
 function modText(md) {
   const fmtH = (h, mono) => `${h.text} (${h.err >= 0 ? '+' : ''}${mono ? h.err.toFixed(4) + ' Da, ' + (h.ppm >= 0 ? '+' : '') + h.ppm.toFixed(1) + ' ppm' : h.err.toFixed(2)})`;
   if (md.seq) {
@@ -2699,6 +2828,8 @@ function modText(md) {
     let t = md.matches.length ? tierTxt(md.matches) + md.matches.map(h => fmtH(h, false)).join('; ') : 'Unassigned: no species or modification within tolerance';
     if (md.monoMatches) t = (md.monoMatches.length ? 'Mono ' + tierTxt(md.monoMatches).toLowerCase() + md.monoMatches.map(h => fmtH(h, true)).join('; ') : 'Mono: no match within tolerance') + ' | Avg: ' + t;
     if (md.env) t += ' | Envelope: ' + md.env.summary;
+    const qi = st.peaks.findIndex(x => x.mod === md), lk = st.ladder && qi >= 0 ? st.ladder.links.get(qi) : null;
+    if (lk && (lk.step.n >= 2 || lk.step.chain)) t += ` | Ladder: peak ${lk.base + 1} + ${lk.step.d.toFixed(2)} Da${lk.step.name ? ' (' + lk.step.name + ')' : ''}, recurring ×${lk.step.n}`;
     return t;
   }
   if (md.isRef) return md.useTheo ? 'matches theoretical mass' : 'reference (tallest peak)';
@@ -2912,6 +3043,7 @@ function buildReport() {
   rows.push(`<h2>Deconvolved mass spectrum</h2>${massP.exportSVG(1000, 600)}`);
   rows.push(`<h2>m/z spectrum</h2>${mzP.exportSVG(1000, 600)}`);
   rows.push(`<h2>Peaks</h2><table><tr><th>#</th><th>Average (Da)</th><th>± SD (n)</th><th>Mono (Da)</th><th>Area %</th><th>Charges</th><th class="l">Assignment</th></tr>${P.map((p, i) => `<tr><td>${i + 1}</td><td>${fmt(p.avg, 2)}</td><td>${sdTxt(p)}</td><td>${Number.isFinite(p.mono) ? fmt(p.mono, 4) : '–'}</td><td>${p.pct.toFixed(1)}</td><td>${e(p.zText)}</td><td class="l">${p.mod ? e(modText(p.mod)) : '–'}${p.flag ? '<br><span class="mut">' + e(p.flag) + '</span>' : ''}</td></tr>`).join('')}</table>`);
+  if (st.ladder) rows.push(`<h2>Adduct ladders</h2>${st.ladder.steps.length ? `<table><tr><th>Step Δ (Da)</th><th>Lighter peaks linked</th><th class="l">Pairs</th><th class="l">Matches</th></tr>${st.ladder.steps.map(t => `<tr><td>${t.d >= 0 ? '+' : ''}${t.d.toFixed(2)}</td><td>${t.n}${t.chain ? ' (chain)' : ''}</td><td class="l">${t.pairs.slice(0, 8).map(([a, b]) => `${a + 1}→${b + 1}`).join(', ')}</td><td class="l">${e(t.name || 'unknown')}</td></tr>`).join('')}</table>` : '<div>No recurring mass difference between peaks.</div>'}`);
   if (st.comp && st.comp.length) rows.push(`<h2>Composition (from peak areas)</h2>${st.comp.map(g => `<div><b>${e(g.title)}</b>${g.rows.map(r => `<div class="bar"><span>${e(r.label)}</span><span><i style="width:${r.pct.toFixed(1)}%"></i></span><span>${r.pct.toFixed(1)}%</span></div>`).join('')}</div>`).join('')}<div class="mut">Assumes equal ionisation and detection of all species (semi-quantitative). Counts ${$('compTent').checked ? 'confident and tentative' : 'only confident'} assignments; harmonic artefacts excluded from the total.</div>`);
   if (q && q.zm && q.zm.rows.length) rows.push(`<h2>Charge-state masses (peak ${st.sel + 1})</h2><table><tr><th>z</th><th>m/z centroid</th><th>Mass (Da)</th><th>Rel. intensity</th><th>Used</th></tr>${q.zm.rows.slice().sort((a, b) => a.z - b.z).map(r => `<tr><td>${r.z}</td><td>${r.mz.toFixed(4)}</td><td>${fmt(r.mass, 2)}</td><td>${(r.rel * 100).toFixed(0)}%</td><td>${r.weak ? 'weak' : r.out ? 'outlier' : 'yes'}</td></tr>`).join('')}</table>`);
   if (cmp.ref && cmp.rows) rows.push(`<h2>Comparison with ${e(cmp.ref.name)}</h2><table><tr><th>Current (Da)</th><th>Reference (Da)</th><th>Δ (Da)</th><th>Current %</th><th>Reference %</th></tr>${cmp.rows.map(r => `<tr><td>${Number.isFinite(r.cur) ? fmt(r.cur, 2) : 'absent'}</td><td>${Number.isFinite(r.ref) ? fmt(r.ref, 2) : 'absent'}</td><td>${Number.isFinite(r.d) ? r.d.toFixed(2) : '–'}</td><td>${r.cp.toFixed(1)}</td><td>${r.rp.toFixed(1)}</td></tr>`).join('')}</table>`);

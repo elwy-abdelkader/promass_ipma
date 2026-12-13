@@ -294,6 +294,20 @@ tbody tr{cursor:pointer}
     <div class="scroll"><table><thead><tr><th>z</th><th>m/z centroid</th><th>Mass (Da)</th><th>Δ mean (Da)</th><th>Rel. intensity</th><th>Mono fit (Da)</th><th>Used</th></tr></thead><tbody id="zBody"></tbody></table></div>
   </section>
 
+  <section class="panel" id="ladPanel" hidden>
+    <div class="ph"><h2>Adduct ladders (recurring mass differences)</h2><div class="tools"><button class="btn" id="ladCsv">CSV</button></div></div>
+    <p class="hint" id="ladInfo"></p>
+    <div class="scroll"><table><thead><tr><th>Step Δ (Da)</th><th>± SD</th><th>Lighter peaks linked</th><th>Chain</th><th class="l">Pairs (peak → peak)</th><th class="l">Matches</th><th>E (chance)</th><th>Seen in runs (library)</th></tr></thead><tbody id="ladBody"></tbody></table></div>
+    <details style="margin-top:8px"><summary><b>Private adduct library</b> (cross-run memory)</summary>
+      <label class="chk"><input type="checkbox" id="ladRemember"> Remember ladders found in each run, in this browser only</label>
+      <label class="chk"><input type="checkbox" id="ladUse" checked> Treat steps seen in ≥ 2 different files as common adducts when scoring</label>
+      <div class="rtrow"><button class="btn" id="ladExport" type="button">Export library (.json)</button><label class="btn" style="cursor:pointer">Import library<input type="file" id="ladImport" accept=".json,application/json" hidden></label><button class="btn" id="ladClear" type="button">Clear library</button></div>
+      <p class="hint" id="ladLibInfo"></p>
+      <div class="scroll"><table><thead><tr><th>Step Δ (Da)</th><th>Runs</th><th class="l">Name</th><th>Last seen</th><th class="l">Files</th></tr></thead><tbody id="ladLibBody"></tbody></table></div>
+      <p class="hint">Private: the library lives only in this browser's local storage on this computer, and in any file you export. Nothing is uploaded; the web page itself only serves code. Clearing the browser's site data deletes the in-browser copy, so export it to keep it.</p>
+    </details>
+  </section>
+
   <section class="panel" id="compPanel" hidden>
     <div class="ph"><h2>Composition (from peak areas)</h2><div class="tools"><label class="chk" style="margin:0"><input type="checkbox" id="compTent"> Include tentative</label><button class="btn" id="compCsv">CSV</button></div></div>
     <div id="compBody" class="comp"></div>
@@ -327,7 +341,7 @@ tbody tr{cursor:pointer}
 </footer>
 
 <script>
-const APP_VERSION = 'v1.4.1', APP_DATE = '2026-12-13', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
+const APP_VERSION = 'v1.5.0', APP_DATE = '2026-12-13', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
 document.getElementById('appVer').textContent = `Version ${APP_VERSION} (${APP_DATE})`;
 /*CORE*/
 </script>
@@ -839,6 +853,7 @@ async function runDeconv() {
     st.fit100 = r.yhat.map(v => v * 100);
     mapState.x0 = r.mass[0]; mapState.x1 = r.mass[r.mass.length - 1];
     pick(); massP.d = null; drawMass(false); drawMz(true); renderMap();
+    if (!out.stopped && $('ladRemember').checked && st.ladder) { const ok = st.ladder.steps.filter(t => t.n >= 2 || t.chain); if (ok.length) { libSave(libMerge(libLoad(), ok, st.name || '', Math.max(readUI().tol, 0.5))); renderLib(); } }
     setStatus(`${out.stopped ? 'Stopped' : 'Done'} after ${r.iter} iterations in ${st.time.toFixed(1)} s. Fit R² = ${r.r2.toFixed(4)}.` + (st.monoNote ? ' ' + st.monoNote : ''));
   } catch (e) { setStatus(e.message || String(e), true); }
   st.running = false; $('runBtn').disabled = false; $('stopBtn').disabled = true; $('prog').style.width = '0%';
@@ -1007,16 +1022,26 @@ function renderEnv() {
   $('envSum').textContent = `Result: ${q.env.summary}${q.env.shapeInfo ? '; ' + q.env.shapeInfo : ''}. Accuracy assumed ±${q.env.accPpm} ppm (2σ).`;
   $('envBody').innerHTML = q.env.rows.map(r => `<tr><td class="l">${esc(r.text)}</td><td>${fmt(r.theo, 4)}</td><td>${fmt(r.fit, 4)}</td><td>${r.ppm >= 0 ? '+' : ''}${r.ppm.toFixed(1)}</td><td>${r.z.toFixed(1)}</td><td>${r.cos.toFixed(3)}</td><td><span class="tier ${r.verdict === 'consistent' ? 'c' : r.verdict === 'marginal' ? 't' : 'u'}">${r.verdict}</span></td></tr>`).join('') || '<tr><td colspan="7">No candidate with a formula.</td></tr>';
 }
+// ---- adduct ladders and the private cross-run library (localStorage + exported JSON) ----
+const LIB_KEY = 'promass_ipma_adduct_library_v1';
+function libLoad() { try { return JSON.parse(localStorage.getItem(LIB_KEY) || 'null'); } catch (e) { return null; } }
+function libSave(l) { try { if (l) localStorage.setItem(LIB_KEY, JSON.stringify(l)); else localStorage.removeItem(LIB_KEY); return true; } catch (e) { return false; } }
+function learnedSteps(ui) {
+  const own = st.ladder ? st.ladder.steps.filter(t => t.n >= 2 || t.chain).map(t => t.d) : [];
+  const lib = $('ladUse').checked ? ((libLoad() || {}).steps || []).filter(t => t.runs >= 2).map(t => t.d) : [];
+  return [...own, ...lib];
+}
 function annotate(peaks, ui) {
   for (const q of peaks) q.mod = null;
+  st.ladder = peaks.length > 1 ? findLadders(peaks, Math.max(ui.tol, 0.5), ui.mods, libLoad(), ui.seqAnnot ? ui.species.filter(x => x.prior <= 2).map(x => x.mass) : null) : null;
   if (!ui.modOn || !peaks.length) return;
   if (ui.seqAnnot && ui.species.length) {
-    const main = ui.species[0], mods = ui.mods.filter(m => !DUPN.has(m.n));
-    const res = annotateWithSpecies(peaks, ui.species, mods, { tol: ui.tol, depth: ui.depth, topN: ui.topN });
+    const main = ui.species[0], mods = ui.mods.filter(m => !DUPN.has(m.n)), learned = learnedSteps(ui);
+    const res = annotateWithSpecies(peaks, ui.species, mods, { tol: ui.tol, depth: ui.depth, topN: ui.topN, learned });
     peaks.forEach((q, i) => { q.mod = { delta: q.avg - main.mass, ref: main.mass, useTheo: true, isRef: false, seq: true, matches: res[i].matches, alts: res[i].alts, tier: res[i].tier }; });
     const mp = peaks.filter(q => Number.isFinite(q.mono));
     if (ui.mono && mp.length && main.mono) {
-      const rm = annotateWithSpecies(mp, ui.species, mods, { ppm: ui.monoTol, mono: true, depth: ui.depth, topN: ui.topN });
+      const rm = annotateWithSpecies(mp, ui.species, mods, { ppm: ui.monoTol, mono: true, depth: ui.depth, topN: ui.topN, learned });
       mp.forEach((q, i) => { q.mod.monoMatches = rm[i].matches; q.mod.monoAlts = rm[i].alts; q.mod.monoDelta = q.mono - main.mono; });
     }
     return;
@@ -1032,8 +1057,43 @@ function pick() {
   const out = analysePeaks(st.res, st.pre, st.params, st.raw, readUI());
   st.peaks = out.peaks; st.monoNote = out.note;
   st.sel = st.peaks.length ? st.peaks.reduce((bi, q, i, a) => q.height > a[bi].height ? i : bi, 0) : -1;
-  renderTable(); renderKpis(); renderZ(); renderEnv(); renderComp(); renderCmp(); renderSpecies();
+  renderTable(); renderKpis(); renderZ(); renderEnv(); renderComp(); renderCmp(); renderSpecies(); renderLadders();
 }
+function renderLadders() {
+  const L = st.ladder; $('ladPanel').hidden = !st.res;
+  if (!st.res) return;
+  const S = L ? L.steps : [];
+  $('ladInfo').textContent = S.length ? `${S.length} recurring mass difference${S.length > 1 ? 's' : ''} between peaks (4–600 Da, clustered within 2 × the mass tolerance) that occur more often than chance: E = expected number of such steps among random pairs (kept if E < 0.05, or < 0.5 for a known adduct). Differences between two expected species are excluded. Recurring steps are scored as common adducts when assigning peaks.` : 'No recurring mass difference between peaks: no peak here is supported as a member of an adduct series.';
+  $('ladBody').innerHTML = S.map(t => `<tr><td><b>${t.d >= 0 ? '+' : ''}${t.d.toFixed(2)}</b></td><td>${t.pairs.length > 1 ? t.sd.toFixed(2) : '–'}</td><td>${t.n}</td><td>${t.chain ? 'yes' : '–'}</td><td class="l">${t.pairs.slice(0, 6).map(([a, b]) => `${a + 1}→${b + 1}`).join(', ')}${t.pairs.length > 6 ? ' …' : ''}</td><td class="l">${esc(t.name || 'unknown')}</td><td>${t.E < 0.001 ? '<0.001' : t.E.toFixed(3)}</td><td>${t.libRuns || '–'}</td></tr>`).join('');
+  renderLib();
+}
+function renderLib() {
+  const l = libLoad(), S = l && l.steps ? l.steps : [];
+  $('ladLibInfo').textContent = S.length ? `${S.length} steps from ${l.runs} run${l.runs > 1 ? 's' : ''}.` : 'Library empty.';
+  $('ladLibBody').innerHTML = S.map(t => `<tr><td>${t.d >= 0 ? '+' : ''}${t.d.toFixed(2)}</td><td>${t.runs}</td><td class="l">${esc(t.name || 'unknown')}</td><td>${esc(t.last || '')}</td><td class="l">${esc((t.files || []).slice(-10).join(', '))}${(t.files || []).length > 10 ? ' …' : ''}</td></tr>`).join('');
+}
+$('ladRemember').checked = localStorage.getItem(LIB_KEY + '_on') === '1';
+$('ladRemember').addEventListener('change', () => { try { localStorage.setItem(LIB_KEY + '_on', $('ladRemember').checked ? '1' : '0'); } catch (e) {} });
+$('ladUse').addEventListener('change', reassign);
+$('ladExport').addEventListener('click', () => { const l = libLoad(); if (!l) return setStatus('The adduct library is empty.', true); save('adduct_library_' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(l, null, 1)); });
+$('ladImport').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { const l = JSON.parse(await f.text()); if (!l || !Array.isArray(l.steps)) throw new Error('Not an adduct library file.');
+    const cur = libLoad();
+    if (cur && cur.steps.length) { // merge: keep the larger run count for matching steps
+      for (const t of l.steps) { const m = cur.steps.find(u => Math.abs(u.d - t.d) <= 1); if (m) { m.runs = Math.max(m.runs, t.runs); m.name = m.name || t.name; m.files = [...new Set([...(m.files || []), ...(t.files || [])])].slice(-20); } else cur.steps.push(t); }
+      cur.runs = Math.max(cur.runs, l.runs || 0); libSave(cur);
+    } else libSave(l);
+    renderLib(); reassign(); setStatus('Adduct library imported.');
+  } catch (err) { setStatus(err.message || String(err), true); }
+  e.target.value = '';
+});
+$('ladClear').addEventListener('click', () => { libSave(null); renderLib(); reassign(); setStatus('Adduct library cleared from this browser.'); });
+$('ladCsv').addEventListener('click', () => {
+  const S = st.ladder ? st.ladder.steps : []; const rows = [['step_Da', 'sd_Da', 'lighter_peaks', 'chain', 'pairs', 'match', 'library_runs']];
+  for (const t of S) rows.push([t.d.toFixed(3), t.sd.toFixed(3), t.n, t.chain ? 1 : 0, '"' + t.pairs.map(([a, b]) => `${a + 1}>${b + 1}`).join(' ') + '"', '"' + (t.name || '') + '"', t.libRuns || 0]);
+  save((st.name || 'spectrum').replace(/\.[^.]+$/, '') + '_ladders.csv', rows.map(r => r.join(',')).join('\n'));
+});
 function modText(md) {
   const fmtH = (h, mono) => `${h.text} (${h.err >= 0 ? '+' : ''}${mono ? h.err.toFixed(4) + ' Da, ' + (h.ppm >= 0 ? '+' : '') + h.ppm.toFixed(1) + ' ppm' : h.err.toFixed(2)})`;
   if (md.seq) {
@@ -1042,6 +1102,8 @@ function modText(md) {
     let t = md.matches.length ? tierTxt(md.matches) + md.matches.map(h => fmtH(h, false)).join('; ') : 'Unassigned: no species or modification within tolerance';
     if (md.monoMatches) t = (md.monoMatches.length ? 'Mono ' + tierTxt(md.monoMatches).toLowerCase() + md.monoMatches.map(h => fmtH(h, true)).join('; ') : 'Mono: no match within tolerance') + ' | Avg: ' + t;
     if (md.env) t += ' | Envelope: ' + md.env.summary;
+    const qi = st.peaks.findIndex(x => x.mod === md), lk = st.ladder && qi >= 0 ? st.ladder.links.get(qi) : null;
+    if (lk && (lk.step.n >= 2 || lk.step.chain)) t += ` | Ladder: peak ${lk.base + 1} + ${lk.step.d.toFixed(2)} Da${lk.step.name ? ' (' + lk.step.name + ')' : ''}, recurring ×${lk.step.n}`;
     return t;
   }
   if (md.isRef) return md.useTheo ? 'matches theoretical mass' : 'reference (tallest peak)';
@@ -1255,6 +1317,7 @@ function buildReport() {
   rows.push(`<h2>Deconvolved mass spectrum</h2>${massP.exportSVG(1000, 600)}`);
   rows.push(`<h2>m/z spectrum</h2>${mzP.exportSVG(1000, 600)}`);
   rows.push(`<h2>Peaks</h2><table><tr><th>#</th><th>Average (Da)</th><th>± SD (n)</th><th>Mono (Da)</th><th>Area %</th><th>Charges</th><th class="l">Assignment</th></tr>${P.map((p, i) => `<tr><td>${i + 1}</td><td>${fmt(p.avg, 2)}</td><td>${sdTxt(p)}</td><td>${Number.isFinite(p.mono) ? fmt(p.mono, 4) : '–'}</td><td>${p.pct.toFixed(1)}</td><td>${e(p.zText)}</td><td class="l">${p.mod ? e(modText(p.mod)) : '–'}${p.flag ? '<br><span class="mut">' + e(p.flag) + '</span>' : ''}</td></tr>`).join('')}</table>`);
+  if (st.ladder) rows.push(`<h2>Adduct ladders</h2>${st.ladder.steps.length ? `<table><tr><th>Step Δ (Da)</th><th>Lighter peaks linked</th><th class="l">Pairs</th><th class="l">Matches</th></tr>${st.ladder.steps.map(t => `<tr><td>${t.d >= 0 ? '+' : ''}${t.d.toFixed(2)}</td><td>${t.n}${t.chain ? ' (chain)' : ''}</td><td class="l">${t.pairs.slice(0, 8).map(([a, b]) => `${a + 1}→${b + 1}`).join(', ')}</td><td class="l">${e(t.name || 'unknown')}</td></tr>`).join('')}</table>` : '<div>No recurring mass difference between peaks.</div>'}`);
   if (st.comp && st.comp.length) rows.push(`<h2>Composition (from peak areas)</h2>${st.comp.map(g => `<div><b>${e(g.title)}</b>${g.rows.map(r => `<div class="bar"><span>${e(r.label)}</span><span><i style="width:${r.pct.toFixed(1)}%"></i></span><span>${r.pct.toFixed(1)}%</span></div>`).join('')}</div>`).join('')}<div class="mut">Assumes equal ionisation and detection of all species (semi-quantitative). Counts ${$('compTent').checked ? 'confident and tentative' : 'only confident'} assignments; harmonic artefacts excluded from the total.</div>`);
   if (q && q.zm && q.zm.rows.length) rows.push(`<h2>Charge-state masses (peak ${st.sel + 1})</h2><table><tr><th>z</th><th>m/z centroid</th><th>Mass (Da)</th><th>Rel. intensity</th><th>Used</th></tr>${q.zm.rows.slice().sort((a, b) => a.z - b.z).map(r => `<tr><td>${r.z}</td><td>${r.mz.toFixed(4)}</td><td>${fmt(r.mass, 2)}</td><td>${(r.rel * 100).toFixed(0)}%</td><td>${r.weak ? 'weak' : r.out ? 'outlier' : 'yes'}</td></tr>`).join('')}</table>`);
   if (cmp.ref && cmp.rows) rows.push(`<h2>Comparison with ${e(cmp.ref.name)}</h2><table><tr><th>Current (Da)</th><th>Reference (Da)</th><th>Δ (Da)</th><th>Current %</th><th>Reference %</th></tr>${cmp.rows.map(r => `<tr><td>${Number.isFinite(r.cur) ? fmt(r.cur, 2) : 'absent'}</td><td>${Number.isFinite(r.ref) ? fmt(r.ref, 2) : 'absent'}</td><td>${Number.isFinite(r.d) ? r.d.toFixed(2) : '–'}</td><td>${r.cp.toFixed(1)}</td><td>${r.rp.toFixed(1)}</td></tr>`).join('')}</table>`);
