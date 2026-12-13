@@ -342,7 +342,7 @@ tbody tr{cursor:pointer}
 </footer>
 
 <script>
-const APP_VERSION = 'v1.6.2', APP_DATE = '2026-12-13', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
+const APP_VERSION = 'v1.6.3', APP_DATE = '2026-12-13', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
 document.getElementById('appVer').textContent = `Version ${APP_VERSION} (${APP_DATE})`;
 </script>
 <script id="coreScript">
@@ -993,7 +993,7 @@ function updateSeq() {
     seqState.species = r.species;
     const m = r.species[0];
     const chromTxt = r.chrom ? (r.chrom.err ? ` · chromophore: ${r.chrom.err}` : ` · chromophore ${r.chrom.triad} at ${r.chrom.pos + 1}–${r.chrom.pos + 3}`) : '';
-    $('seqInfo').textContent = `${infoBase}${chromTxt} · expected product ${fmt(m.mass, 2)} Da average${m.mono ? `, ${fmt(m.mono, 4)} Da monoisotopic (${fStr(m.formula)})` : ' (no formula: a custom ncAA has no structure, so no monoisotopic mass)'} · ${m.label}` + (r.limited ? ' · more than 3 ncAA sites: misincorporation variants omitted' : '');
+    $('seqInfo').textContent = `${infoBase}${chromTxt} · expected product ${fmt(m.mass, 2)} Da average${m.mono ? `, ${fmt(m.mono, 4)} Da monoisotopic (${fStr(m.formula)})` : ` (no formula, so no monoisotopic mass: ${ncaa.some(n => n && !n.f) ? 'a custom ncAA or an entry without structure' : 'the custom chromophore shift is a number; give it as a formula (e.g. H-4O-1)'})`} · ${m.label}` + (r.limited ? ' · more than 3 ncAA sites: misincorporation variants omitted' : '');
     $('theo').value = m.mass.toFixed(2); $('modRef').value = 'theo';
     renderSpecies();
   } catch (e) { seqState.err = e.message; $('seqInfo').textContent = infoBase + ' · ' + e.message; $('spPanel').hidden = true; }

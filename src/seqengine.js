@@ -33,6 +33,7 @@ function chromophoreSetup(seq, c) {
   if (c.type === 'gfp') states = [mk('green', 0), mk('dehydrated', 1), mk('immature', 1)];
   else if (c.type === 'red') states = [mk('red', 0), mk('green', 1), mk('dehydrated', 1), mk('immature', 1)];
   else {
+    if (!String(c.custom ?? '').trim()) return { pos, states: [null], err: 'custom shift is empty: enter it (Da or a formula such as H-4O-1), or choose GFP-type or Red' };
     let df = null, d = +c.custom;
     if (!Number.isFinite(d)) { try { df = parseFormula(String(c.custom)); d = fAvg(df); } catch { return { pos, states: [null], err: 'custom shift must be a number (Da) or a formula such as H-4O-1' }; } }
     states = [{ lab: `mature chromophore (${d >= 0 ? '+' : ''}${d.toFixed(3)} Da)`, sh: '', df, d, state: 'custom', dev: 0 }, mk('immature', 1)];
@@ -171,7 +172,7 @@ function buildSpecies(seq, opt) {
       if (pos >= 0) { const cut = pos + pr.cut, A = ch.slice(0, cut), B = ch.slice(cut), tagA = /HHHHHH/.test(str.slice(0, cut)), tagB = /HHHHHH/.test(str.slice(cut)); const isB = tagA || !tagB; ch = isB ? B : A; ntNative = !isB; } }
     if (ch.some(r => !r.f)) return;
     const cp = chrom && chrom.pos >= 0 ? chrom.pos : -1, tri = cp >= 0 ? ch.findIndex(r => r.i === cp) : -1;
-    const cs = tri >= 0 ? (chrom.states.find(x => x.dev === 0) || null) : null;
+    const cs = tri >= 0 ? (chrom.states.find(x => x && x.dev === 0) || null) : null;
     const str0 = ch.map(r => r.c).join(''), metRule = ntNative && str0[0] === 'M' ? (opt.met === 'auto' ? (METAP_SMALL.has(str0[1]) ? 'removed' : 'kept') : opt.met === 'remove' ? 'removed' : opt.met === 'removeAc' ? 'removedAc' : 'kept') : null;
     const mk = (part, side, k) => {
       if (part.length < 20) return;
