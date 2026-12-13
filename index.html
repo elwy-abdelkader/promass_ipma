@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Intact Protein Mass Analyser</title>
-<meta name="claude:search" content="A browser tool that calculates expected protein masses from sequence (including non-canonical amino acids) and deconvolves electrospray mass spectra of intact proteins to neutral average mass, annotating peaks automatically. Open a Thermo .raw file and pick scans on its chromatogram, or paste a text spectrum, set mass and charge ranges, and run a charge-smoothed Richardson-Lucy deconvolution with zoomable spectrum, mass and charge-map plots. Peaks are listed with apex and intensity-weighted average masses, and results export as CSV, SVG, PNG or JSON. Similar to UniDec or MaxEnt deconvolution.">
+<meta name="claude:search" content="A browser tool that calculates expected protein masses from sequence (including non-canonical amino acids) and deconvolves electrospray mass spectra of intact proteins to neutral average mass, annotating peaks automatically. Open a Thermo .raw, mzML or mzXML file and pick scans on its chromatogram, or paste a text spectrum, set mass and charge ranges, and run a charge-smoothed Richardson-Lucy deconvolution with zoomable spectrum, mass and charge-map plots. Peaks are listed with apex and intensity-weighted average masses, and results export as CSV, SVG, PNG or JSON. Similar to UniDec or MaxEnt deconvolution.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
 <style>
@@ -101,20 +101,21 @@ label.chk input{width:18px;height:18px;accent-color:var(--acc)}
   </div></details>
 
   <details class="box" open><summary>1 · Spectrum</summary><div>
-    <label><span>Load a Thermo <b>.raw</b> file, or a text spectrum (m/z, intensity)</span>
-      <input type="file" id="file" accept=".raw,.RAW,.csv,.txt,.tsv,.xy,.asc,.dat,text/plain"></label>
+    <label><span>Load a run file (<b>Thermo .raw</b>, <b>mzML</b>, <b>mzXML</b>, also .gz) or a text spectrum (m/z, intensity)</span>
+      <input type="file" id="file" accept=".raw,.RAW,.mzML,.mzml,.mzXML,.mzxml,.gz,.csv,.txt,.tsv,.xy,.asc,.dat,text/plain"></label>
     <label>…or paste it here
       <textarea id="paste" placeholder="1234.5678  45210&#10;1234.5728  46890&#10;…"></textarea></label>
     <div class="btns"><button class="btn" id="usePaste">Use pasted data</button><button class="btn" id="ex1">Example: 25 kDa, resolved</button><button class="btn" id="ex2">Example: 148 kDa, native</button></div>
     <p class="note" id="dataInfo">No spectrum loaded.</p>
-    <details><summary class="note" style="cursor:pointer"><b>Batch:</b> analyse many .raw files at once</summary><div style="display:grid;gap:8px;margin-top:8px">
-      <label>Select .raw files<input type="file" id="batchFiles" multiple accept=".raw,.RAW"></label>
+    <details><summary class="note" style="cursor:pointer"><b>Batch:</b> analyse many run files at once</summary><div style="display:grid;gap:8px;margin-top:8px">
+      <label>Select run files (.raw, mzML, mzXML)<input type="file" id="batchFiles" multiple accept=".raw,.RAW,.mzML,.mzml,.mzXML,.mzxml,.gz"></label>
       <label>…or a whole folder<input type="file" id="batchDir" webkitdirectory></label>
       <label>RT window<select id="batchRT"><option value="auto">Auto per file (TIC apex, half height)</option><option value="fixed">Same window for all (RT from/to in the chromatogram panel)</option></select></label>
       <div class="btns"><button class="btn pri" id="batchRun" type="button" disabled>Run batch</button><button class="btn" id="batchStop" type="button" disabled>Stop</button></div>
       <p class="note" id="batchInfo">Uses the current pre-processing, deconvolution, peak, sequence and modification settings for every file.</p>
     </div></details>
-    <details><summary class="note" style="cursor:pointer">About .raw support</summary>
+    <details><summary class="note" style="cursor:pointer">About file formats</summary>
+      <p class="note"><b>mzML and mzXML</b> (indexed or not, optionally gzip-compressed) are read in the browser: 32/64-bit arrays, zlib and MS-Numpress (linear, pic, slof) compression. These open formats cover every vendor: convert Bruker (.d), Waters (.raw folders), Agilent (.d), SCIEX (.wiff) or Shimadzu files with ProteoWizard msConvert (MS1 only, <b>profile mode, no peak picking</b>, e.g. <code>msconvert run.d --mzML --filter "msLevel 1"</code>) or the vendor's own export. Centroided spectra are rendered as Gaussian peaks of FWHM = m/z ÷ R before deconvolution: <label style="display:inline">R <input type="number" id="centroidR" value="30000" min="1000" step="1000" style="width:7em"></label>. Profile data are better: centroiding discards peak shape, and unresolved charge-state envelopes may be split into several centroids.</p>
       <p class="note">.raw files are read directly in your browser by an independent decoder (a JavaScript port of the open-source OpenTFRaw reader); no Thermo software or library is involved and nothing is uploaded. Supported: RAW format versions 64 and 66 (Q Exactive, Exploris, Orbitrap Fusion/Lumos/Eclipse/Ascend era), profile-mode MS1. Each scan is converted to m/z with its own stored calibration before averaging. A text spectrum exported from Qual Browser (right-click → Export &gt; Clipboard (Exact Mass)) also works.</p></details>
   </div></details>
 
@@ -322,11 +323,11 @@ tbody tr{cursor:pointer}
 </main>
 <footer class="site">
   <div><b>ProMass + IPMA</b> · <span id="appVer"></span> · Developed by <b>Elwy Abdelkader</b>, Research School of Chemistry, Australian National University.</div>
-  <div>Sequence masses and ncAA data from <a href="https://github.com/elwy-abdelkader/ProMass2" target="_blank" rel="noopener">ProMass2</a>. Thermo .raw decoding is a JavaScript port of <a href="https://github.com/Sigilweaver/OpenTFRaw" target="_blank" rel="noopener">OpenTFRaw</a> (Apache-2.0). Source and licence: <a href="https://github.com/elwy-abdelkader/promass_ipma" target="_blank" rel="noopener">github.com/elwy-abdelkader/promass_ipma</a>. Runs entirely in your browser; no data are uploaded.</div>
+  <div>Sequence masses and ncAA data from <a href="https://github.com/elwy-abdelkader/ProMass2" target="_blank" rel="noopener">ProMass2</a>. Thermo .raw decoding is a JavaScript port of <a href="https://github.com/Sigilweaver/OpenTFRaw" target="_blank" rel="noopener">OpenTFRaw</a> (Apache-2.0); mzML/mzXML reading includes an implementation of the <a href="https://github.com/ms-numpress/ms-numpress" target="_blank" rel="noopener">MS-Numpress</a> decoders. Source and licence: <a href="https://github.com/elwy-abdelkader/promass_ipma" target="_blank" rel="noopener">github.com/elwy-abdelkader/promass_ipma</a>. Runs entirely in your browser; no data are uploaded.</div>
 </footer>
 
 <script>
-const APP_VERSION = 'v1.3.0', APP_DATE = '2026-12-13', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
+const APP_VERSION = 'v1.4.0', APP_DATE = '2026-12-13', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
 document.getElementById('appVer').textContent = `Version ${APP_VERSION} (${APP_DATE})`;
 // ===== Data and functions from ProMass2 (elwy-abdelkader/ProMass2) =====
 const RES = {
@@ -1096,6 +1097,212 @@ async function averageScans(raw, scans, onProg) {
   return { mz: grid, y: acc };
 }
 function lbF(a, v) { let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] < v) lo = m + 1; else hi = m; } return lo; }
+
+
+// mzML / mzXML reader (open formats; any vendor via ProteoWizard msConvert or vendor export).
+// Returns an object with the same interface as openRaw (index, allParams, params, coefficients,
+// profile), so the chromatogram, averaging, batch and feature tools work unchanged.
+// Supported: indexed and non-indexed files, .gz-compressed files, 32/64-bit float and integer
+// arrays, zlib compression, MS-Numpress linear / pic / slof (with or without zlib), profile and
+// centroid spectra (centroids are rendered as Gaussian peaks, FWHM = m/z ÷ R, R = opts.centroidR).
+
+const MSX_TD = new TextDecoder('iso-8859-1'); // one char per byte: string index = byte offset
+
+async function msxBlob(file) {
+  const head = new Uint8Array(await file.slice(0, 2).arrayBuffer());
+  if (head[0] === 0x1f && head[1] === 0x8b) { // gzip
+    const ds = file.stream().pipeThrough(new DecompressionStream('gzip'));
+    return await new Response(ds).blob();
+  }
+  return file;
+}
+async function msxText(blob, a, b) { return MSX_TD.decode(new Uint8Array(await blob.slice(a, b).arrayBuffer())); }
+
+// all byte offsets of `tag` in the file, read in chunks (used when the file has no usable index)
+async function msxScanOffsets(blob, tag, onStep) {
+  const CH = 8 << 20, out = []; let pos = 0, carry = '';
+  while (pos < blob.size) {
+    const t = carry + await msxText(blob, pos, Math.min(blob.size, pos + CH)), base = pos - carry.length;
+    let i = 0; while ((i = t.indexOf(tag, i)) >= 0) { out.push(base + i); i += tag.length; }
+    carry = t.slice(-tag.length); pos += CH; onStep && onStep(`Indexing ${Math.min(100, Math.round(pos / blob.size * 100))}%`);
+  }
+  return [...new Set(out)].sort((a, b) => a - b);
+}
+async function msxIndex(blob, kind) {
+  // indexedmzML: <indexListOffset>; mzXML: <indexOffset>
+  const tail = await msxText(blob, Math.max(0, blob.size - 4096), blob.size);
+  const m = kind === 'mzML' ? /<indexListOffset>\s*(\d+)\s*</.exec(tail) : /<indexOffset>\s*(\d+)\s*</.exec(tail);
+  if (m) {
+    const off = +m[1];
+    if (off > 0 && off < blob.size) {
+      const t = await msxText(blob, off, blob.size);
+      const sec = kind === 'mzML' ? (/<index\s+name="spectrum"[^>]*>([\s\S]*?)<\/index>/.exec(t) || [])[1] : (/<index\s+name="scan"[^>]*>([\s\S]*?)<\/index>/.exec(t) || [])[1];
+      if (sec) {
+        const offs = [...sec.matchAll(/<offset[^>]*>\s*(\d+)\s*<\/offset>/g)].map(x => +x[1]);
+        const tag = kind === 'mzML' ? '<spectrum' : '<scan';
+        if (offs.length && (await msxText(blob, offs[0], offs[0] + tag.length)) === tag) return { offs, end: off };
+      }
+    }
+  }
+  return null;
+}
+
+function b64bytes(s) { const bin = atob(s.replace(/\s+/g, '')), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
+async function inflate(u, fmt = 'deflate') { const ds = new Blob([u]).stream().pipeThrough(new DecompressionStream(fmt)); return new Uint8Array(await new Response(ds).arrayBuffer()); }
+
+// ---- MS-Numpress (Teleman et al. 2014; reference implementation ms-numpress) ----
+function npFixed(d) { return new DataView(d.buffer, d.byteOffset, 8).getFloat64(0, false); }
+function npInt(d, st) { // st = {di, half}; returns unsigned 32-bit int
+  let head; if (st.half === 0) head = d[st.di] >> 4; else { head = d[st.di] & 0xf; st.di++; } st.half = 1 - st.half;
+  let res = 0, n;
+  if (head <= 8) n = head; else { n = head - 8; for (let i = 0; i < n; i++) res |= (0xf0000000 >>> (4 * i)); }
+  if (n === 8) return res >>> 0;
+  for (let i = 0; i < 8 - n; i++) { let hb; if (st.half === 0) hb = d[st.di] >> 4; else { hb = d[st.di] & 0xf; st.di++; } res |= hb << (i * 4); st.half = 1 - st.half; }
+  return res >>> 0;
+}
+function npLinear(d) {
+  if (d.length < 8) return new Float64Array(0);
+  const fp = npFixed(d), dv = new DataView(d.buffer, d.byteOffset, d.length), out = [];
+  if (d.length < 12) return new Float64Array(0);
+  let i0 = 0, i1 = dv.getUint32(8, true), i2; out.push(i1 / fp);
+  if (d.length < 16) return Float64Array.from(out);
+  i2 = dv.getUint32(12, true); out.push(i2 / fp);
+  const st = { di: 16, half: 0 };
+  while (st.di < d.length) {
+    if (st.di === d.length - 1 && st.half === 1 && (d[st.di] & 0xf) === 0) break;
+    i0 = i1; i1 = i2; const diff = npInt(d, st) | 0, y = i1 + (i1 - i0) + diff; out.push(y / fp); i2 = y;
+  }
+  return Float64Array.from(out);
+}
+function npPic(d) { const out = [], st = { di: 0, half: 0 }; while (st.di < d.length) { if (st.di === d.length - 1 && st.half === 1 && (d[st.di] & 0xf) === 0) break; out.push(npInt(d, st)); } return Float64Array.from(out); }
+function npSlof(d) { const fp = npFixed(d), n = (d.length - 8) >> 1, out = new Float64Array(n), dv = new DataView(d.buffer, d.byteOffset, d.length); for (let i = 0; i < n; i++) out[i] = Math.exp(dv.getUint16(8 + 2 * i, true) / fp) - 1; return out; }
+
+// decode one binary array; enc = {bits, int, zlib, numpress: 'linear'|'pic'|'slof'|null, big}
+async function msxDecode(b64, enc) {
+  let u = b64bytes(b64); if (!u.length) return new Float64Array(0);
+  if (enc.zlib) u = await inflate(u);
+  if (enc.numpress === 'linear') return npLinear(u);
+  if (enc.numpress === 'pic') return npPic(u);
+  if (enc.numpress === 'slof') return npSlof(u);
+  const dv = new DataView(u.buffer, u.byteOffset, u.length), sz = enc.bits / 8, n = Math.floor(u.length / sz), out = new Float64Array(n), le = !enc.big;
+  for (let i = 0; i < n; i++) {
+    const o = i * sz;
+    out[i] = enc.int ? (sz === 4 ? dv.getInt32(o, le) : Number(dv.getBigInt64(o, le))) : (sz === 4 ? dv.getFloat32(o, le) : dv.getFloat64(o, le));
+  }
+  return out;
+}
+
+// centroid → profile: Gaussian per centroid on a grid of FWHM/6 within ±3 FWHM
+function msxRender(mz, y, R) {
+  if (!mz.length) return { mz: new Float64Array(0), y: new Float32Array(0) };
+  const xs = [], ys = [];
+  const idx = Array.from(mz.keys()).sort((a, b) => mz[a] - mz[b]);
+  let last = -Infinity;
+  for (const i of idx) {
+    const c = mz[i], fw = c / R, s = fw / 2.3548, st = fw / 6;
+    const a = Math.max(c - 3 * fw, last + st * 0.5);
+    for (let x = a; x <= c + 3 * fw; x += st) { xs.push(x); ys.push(0); }
+    last = xs[xs.length - 1];
+  }
+  const X = Float64Array.from(xs), Y = new Float32Array(X.length);
+  for (const i of idx) {
+    const c = mz[i], fw = c / R, s = fw / 2.3548;
+    let k = lbF(X, c - 3 * fw);
+    for (; k < X.length && X[k] <= c + 3 * fw; k++) Y[k] += y[i] * Math.exp(-0.5 * ((X[k] - c) / s) ** 2);
+  }
+  return { mz: X, y: Y };
+}
+
+const CV = (t, acc) => { const m = new RegExp(`accession="${acc}"[^>]*?value="([^"]*)"`).exec(t) || new RegExp(`value="([^"]*)"[^>]*?accession="${acc}"`).exec(t); return m ? m[1] : null; };
+const HAS = (t, acc) => t.includes(`accession="${acc}"`);
+
+function mzmlHeader(t) {
+  const ms = +(CV(t, 'MS:1000511') || 1), centroid = HAS(t, 'MS:1000127') && !HAS(t, 'MS:1000128');
+  let rt = NaN; const m = /<cvParam[^>]*accession="MS:1000016"[^>]*>/.exec(t);
+  if (m) { const v = +(/value="([^"]*)"/.exec(m[0]) || [])[1]; const unit = (/unitAccession="([^"]*)"/.exec(m[0]) || [])[1] || (/unitName="([^"]*)"/.exec(m[0]) || [])[1] || ''; rt = /UO:0000031|minute/.test(unit) ? v : v / 60; }
+  const tic = CV(t, 'MS:1000285'), wlo = CV(t, 'MS:1000501'), whi = CV(t, 'MS:1000500'), lo = wlo ?? CV(t, 'MS:1000528'), hi = whi ?? CV(t, 'MS:1000527');
+  const id = (/<spectrum\s[^>]*\bid="([^"]*)"/.exec(t) || [])[1] || '';
+  return { ms, centroid, rt, tic: tic != null ? +tic : NaN, low: lo != null ? +lo : NaN, high: hi != null ? +hi : NaN, window: wlo != null && whi != null, id };
+}
+function mzxmlHeader(t) {
+  const tag = (/<scan\s[^>]*>/.exec(t) || [''])[0], at = n => (new RegExp(`\\b${n}="([^"]*)"`).exec(tag) || [])[1];
+  const rts = at('retentionTime') || '', m = /^P(?:T)?(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?$/.exec(rts);
+  const rt = m ? (+(m[1] || 0)) * 60 + (+(m[2] || 0)) + (+(m[3] || 0)) / 60 : +rts / 60;
+  return { ms: +(at('msLevel') || 1), centroid: at('centroided') === '1', rt, tic: +(at('totIonCurrent') ?? NaN), low: +(at('startMz') ?? at('lowMz') ?? NaN), high: +(at('endMz') ?? at('highMz') ?? NaN), window: at('startMz') != null && at('endMz') != null, id: at('num') || '' };
+}
+
+async function openMsXml(file, onStep, opts = {}) {
+  const blob = await msxBlob(file);
+  const head = await msxText(blob, 0, Math.min(blob.size, 65536));
+  const kind = /<mzML[\s>]|<indexedmzML[\s>]/.test(head) ? 'mzML' : /<mzXML[\s>]|<msRun[\s>]/.test(head) ? 'mzXML' : null;
+  if (!kind) throw new Error('Not an mzML or mzXML file.');
+  const tag = kind === 'mzML' ? '<spectrum ' : '<scan ', endTag = kind === 'mzML' ? '</spectrum>' : '</scan>';
+  onStep && onStep('Reading index');
+  let ix = await msxIndex(blob, kind), offs, end;
+  if (ix) { offs = ix.offs; end = ix.end; } else { offs = await msxScanOffsets(blob, tag, onStep); end = blob.size; }
+  // mzML: spectra only (skip chromatograms, whose <chromatogram> tags are separate); the scan-tag search
+  // above already excludes "<spectrumList" because of the trailing space
+  const order = offs.slice().sort((a, b) => a - b);
+  const nextOf = new Map(); order.forEach((o, i) => nextOf.set(o, i + 1 < order.length ? order[i + 1] : end));
+  const R = opts.centroidR || 30000;
+  // headers: read the start of each spectrum (cvParams come before the binary arrays)
+  const index = [], hdr = kind === 'mzML' ? mzmlHeader : mzxmlHeader;
+  for (let i = 0; i < offs.length; i++) {
+    const o = offs[i]; let n = 4096, t;
+    for (;;) { t = await msxText(blob, o, Math.min(nextOf.get(o), o + n)); if (/<binaryDataArrayList|<peaks[\s>]/.test(t) || o + n >= nextOf.get(o) || n > 1 << 20) break; n *= 4; }
+    const h = hdr(t);
+    index.push({ scan: i + 1, offset: o, rt: Number.isFinite(h.rt) ? h.rt : i, tic: h.tic, low: h.low, high: h.high, window: h.window, ms: h.ms, centroid: h.centroid, id: h.id });
+    if (i % 200 === 0) onStep && onStep(`Reading spectrum headers ${i + 1} / ${offs.length}`);
+  }
+  async function arrays(e) {
+    const t = await msxText(blob, e.offset, nextOf.get(e.offset));
+    const stop = t.indexOf(endTag); const body = stop >= 0 ? t.slice(0, stop + endTag.length) : t;
+    if (kind === 'mzML') {
+      let mz = null, y = null;
+      for (const m of body.matchAll(/<binaryDataArray[\s>][\s\S]*?<\/binaryDataArray>/g)) {
+        const a = m[0], bin = (/<binary>([\s\S]*?)<\/binary>/.exec(a) || [])[1] || '';
+        const np = HAS(a, 'MS:1002312') || HAS(a, 'MS:1002746') ? 'linear' : HAS(a, 'MS:1002313') || HAS(a, 'MS:1002747') ? 'pic' : HAS(a, 'MS:1002314') || HAS(a, 'MS:1002748') ? 'slof' : null;
+        const enc = { bits: HAS(a, 'MS:1000523') || HAS(a, 'MS:1000522') ? 64 : 32, int: HAS(a, 'MS:1000519') || HAS(a, 'MS:1000522'), zlib: HAS(a, 'MS:1000574') || HAS(a, 'MS:1002746') || HAS(a, 'MS:1002747') || HAS(a, 'MS:1002748'), numpress: np, big: false };
+        if (HAS(a, 'MS:1000514')) mz = await msxDecode(bin, enc); else if (HAS(a, 'MS:1000515')) y = await msxDecode(bin, enc);
+      }
+      return { mz: mz || new Float64Array(0), y: y || new Float64Array(0) };
+    }
+    const pk = /<peaks([^>]*)>([\s\S]*?)<\/peaks>/.exec(body); if (!pk) return { mz: new Float64Array(0), y: new Float64Array(0) };
+    const at = n => (new RegExp(`\\b${n}="([^"]*)"`).exec(pk[1]) || [])[1];
+    const v = await msxDecode(pk[2], { bits: +(at('precision') || 32), int: false, zlib: at('compressionType') === 'zlib', numpress: null, big: (at('byteOrder') || 'network') === 'network' });
+    const n = v.length >> 1, mz = new Float64Array(n), y = new Float64Array(n);
+    for (let i = 0; i < n; i++) { mz[i] = v[2 * i]; y[i] = v[2 * i + 1]; }
+    return { mz, y };
+  }
+  const byScan = new Map(index.map(e => [e.scan, e]));
+  // fill missing TIC / m/z range from the data (MS1 only)
+  const miss = index.filter(e => e.ms === 1 && (!Number.isFinite(e.tic) || !Number.isFinite(e.low) || !Number.isFinite(e.high)));
+  for (let k = 0; k < miss.length; k++) {
+    const e = miss[k], a = await arrays(e);
+    if (!Number.isFinite(e.tic)) { let s = 0; for (const v of a.y) s += v; e.tic = s; }
+    if (!Number.isFinite(e.low) || !Number.isFinite(e.high)) { let lo = Infinity, hi = -Infinity; for (const v of a.mz) { if (v < lo) lo = v; if (v > hi) hi = v; } e.low = lo; e.high = hi; }
+    if (k % 50 === 0) onStep && onStep(`Computing TIC ${k + 1} / ${miss.length}`);
+  }
+  const nCent = index.filter(e => e.ms === 1 && e.centroid).length;
+  return {
+    format: kind, version: kind, nScans: index.length, index, fileName: file.name, centroidR: R,
+    centroided: nCent > 0, nCentroid: nCent,
+    allParams: async () => index.map(e => ({ 'Master Scan Number': e.ms > 1 ? 1 : 0 })),
+    params: async () => ({}), coefficients: () => true,
+    async profile(scan) {
+      const e = byScan.get(scan); if (!e) return null;
+      const a = await arrays(e);
+      if (e.centroid) { const r = msxRender(a.mz, a.y, R); return [{ mz: r.mz, y: r.y }]; }
+      return [{ mz: a.mz, y: Float32Array.from(a.y) }];
+    },
+  };
+}
+// Open any supported run file: Thermo .raw (by its header bytes) or mzML / mzXML (optionally .gz)
+async function openRun(file, onStep, opts) {
+  const h = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+  if (h[0] === 0x01 && h[1] === 0xa1 && h[2] === 0x46) return openRaw(file, onStep);
+  return openMsXml(file, onStep, opts);
+}
 
 
 // ===== Chemistry: elements, formulas, SMILES → formula, isotope patterns =====
@@ -2053,7 +2260,7 @@ const mapRO = new ResizeObserver(renderMap); mapRO.observe(mapSvg);
 // ---------- plots ----------
 const isJournal = () => $('figStyle').value === 'journal';
 const mzP = new Plot($('mzPlot'), { id: 'mz', empty: 'Load a spectrum', journal: isJournal });
-const ticP = new Plot($('ticPlot'), { id: 'tic', empty: 'Load a .raw file', select: true, onSelect: (a, b) => { $('rt0').value = a.toFixed(2); $('rt1').value = b.toFixed(2); rtUpdate(); } });
+const ticP = new Plot($('ticPlot'), { id: 'tic', empty: 'Load a run file', select: true, onSelect: (a, b) => { $('rt0').value = a.toFixed(2); $('rt1').value = b.toFixed(2); rtUpdate(); } });
 const massP = new Plot($('massPlot'), { id: 'ms', empty: 'Run a deconvolution', journal: isJournal, onZoom: (a, b) => { mapState.x0 = a; mapState.x1 = b; renderMap(); }, onClick: x => {
   if (!st.peaks.length) return;
   let best = -1, bd = Infinity;
@@ -2134,7 +2341,9 @@ $('file').addEventListener('change', async e => {
   setStatus('Reading ' + f.name + '…');
   const head = new Uint8Array(await f.slice(0, 20).arrayBuffer());
   const isRaw = head[0] === 0x01 && head[1] === 0xa1 && head[2] === 0x46; // 0xa101 + "F" of UTF-16 "Finnigan"
-  if (isRaw) loadRaw(f); else loadText(await f.text(), f.name);
+  const isGz = head[0] === 0x1f && head[1] === 0x8b, txt = new TextDecoder('iso-8859-1').decode(head);
+  const isXml = /\.(mzml|mzxml)(\.gz)?$/i.test(f.name) || isGz || /^\s*<\?xml|^\s*<(indexedmzML|mzML|mzXML)/.test(txt);
+  if (isRaw || isXml) loadRaw(f); else loadText(await f.text(), f.name);
 });
 
 // ---------- .raw import ----------
@@ -2142,17 +2351,16 @@ const rawState = { raw: null, file: null, ms1: [], rt: null, tic: null };
 async function loadRaw(file) {
   try {
     const t0 = performance.now();
-    const raw = await openRaw(file, t => setStatus(t + '…'));
+    const raw = await openRun(file, t => setStatus(t + '…'), { centroidR: +$('centroidR').value || 30000 });
     setStatus('Reading scan parameters…');
     const prm = await raw.allParams((d, n) => { $('prog').style.width = (d / n * 100).toFixed(0) + '%'; });
     // MS1 = no master scan (DDA/DIA children carry the parent scan number)
     const ms1 = raw.index.filter((e, i) => { const p = prm[i]; const ms = p ? p['Master Scan Number'] : undefined; return !(typeof ms === 'number' && ms > 0); });
     if (!ms1.length) throw new Error('No MS1 scans found.');
-    // keep the dominant scan range
-    const key = e => e.low.toFixed(1) + '-' + e.high.toFixed(1), cnt = {};
-    for (const e of ms1) cnt[key(e)] = (cnt[key(e)] || 0) + 1;
-    const dom = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
-    rawState.ms1 = ms1.filter(e => key(e) === dom);
+    // keep the dominant scan range (within 5 % of its span: files without a stored scan window report
+    // each scan's observed m/z range, which varies slightly from scan to scan)
+    const { keep: kept, dom, nOther } = sameRange(ms1);
+    rawState.ms1 = kept; const cnt = { a: 1 }; if (nOther) cnt.b = 1;
     rawState.raw = raw; rawState.file = file; if (typeof feat !== 'undefined') { feat.list = []; feat.segs = []; feat.sel = -1; } $('featPanel').hidden = true;
     rawState.rt = Float64Array.from(rawState.ms1, e => e.rt);
     let mx = 0; for (const e of rawState.ms1) if (e.tic > mx) mx = e.tic;
@@ -2160,9 +2368,10 @@ async function loadRaw(file) {
     const coOK = !!raw.coefficients(await raw.params(rawState.ms1[0].scan));
     $('ticPanel').hidden = false;
     ticP.set({ series: [{ x: rawState.rt, y: rawState.tic, c: 'ink', w: 1.2 }], regions: [], xmin: rawState.rt[0], xmax: rawState.rt[rawState.rt.length - 1], xlabel: 'Retention time (min)', ylabel: 'TIC (%)', xname: 'RT', xdec: 2 });
-    $('dataInfo').textContent = `${file.name}: RAW v${raw.version}, ${raw.nScans} scans (${rawState.ms1.length} MS1, m/z ${dom.replace('-', '–')}), RT ${fmt(raw.index[0].rt, 2)}–${fmt(raw.index[raw.index.length - 1].rt, 2)} min.` + (Object.keys(cnt).length > 1 ? ` ${ms1.length - rawState.ms1.length} MS1 scans with a different m/z range were excluded.` : '');
+    $('dataInfo').textContent = `${file.name}: ${raw.format || 'RAW v' + raw.version}, ${raw.nScans} spectra (${rawState.ms1.length} MS1, m/z ${dom.replace('-', '–')}), RT ${fmt(raw.index[0].rt, 2)}–${fmt(raw.index[raw.index.length - 1].rt, 2)} min.` + (nOther ? ` ${nOther} MS1 scans with a different m/z range were excluded.` : '');
     $('prog').style.width = '0%';
-    if (!coOK) setStatus('Warning: no frequency-to-m/z calibration found in the scan trailer; m/z values may be wrong for this file.', true);
+    if (raw.centroided) setStatus(`Opened. ${raw.nCentroid} MS1 spectra are centroided; they are rendered as Gaussian peaks (R = ${raw.centroidR}) before averaging. Profile-mode data give better results.`, true);
+    else if (!coOK) setStatus('Warning: no frequency-to-m/z calibration found in the scan trailer; m/z values may be wrong for this file.', true);
     else setStatus(`Opened in ${Math.round(performance.now() - t0)} ms. Select the protein's elution window on the chromatogram, then press "Average scans".`);
     autoRT();
   } catch (e) { setStatus('Could not read ' + file.name + ': ' + (e.message || e), true); }
@@ -2711,7 +2920,7 @@ const feat = { list: [], segs: [], sel: -1, stop: false, running: false };
 const eicP = new Plot($('eicPlot'), { id: 'eic', empty: 'Run feature finding' });
 $('featStop').addEventListener('click', () => { feat.stop = true; });
 $('featRun').addEventListener('click', async () => {
-  if (feat.running || !rawState.raw || !rawState.ms1.length) return setStatus('Open a .raw file first.', true);
+  if (feat.running || !rawState.raw || !rawState.ms1.length) return setStatus('Open a run file (.raw, mzML or mzXML) first.', true);
   const { p: p0, errs } = readParams(); if (errs.length) return setStatus(errs.join(' '), true);
   const ms1a = rawState.ms1, dtScan = ms1a.length > 1 ? (ms1a[ms1a.length - 1].rt - ms1a[0].rt) / (ms1a.length - 1) : 0.02;
   let segW = +$('featSeg').value;
@@ -2864,16 +3073,26 @@ $('featAnalyse').addEventListener('click', async () => { const f = feat.list[fea
 $('featCsv').addEventListener('click', () => {
   const rows = [['feature', 'mass_Da', 'mass_sd_Da', 'rt_apex_min', 'window_start_min', 'window_end_min', 'rt_first_min', 'rt_last_min', 'segments', 'pct_total_xic', 'snr', 'assignment', 'confidence', 'error_Da', 'p_chance']];
   feat.list.forEach((f, i) => rows.push([i + 1, f.mass.toFixed(3), f.massSD.toFixed(3), f.apexRT.toFixed(3), f.win[0].toFixed(3), f.win[1].toFixed(3), f.rtStart.toFixed(3), f.rtEnd.toFixed(3), f.n, Number.isFinite(f.pctX) ? f.pctX.toFixed(2) : f.pct.toFixed(2), Number.isFinite(f.snr) ? f.snr.toFixed(1) : '', '"' + (f.match ? f.match.text : '') + '"', f.match ? f.match.tier : '', f.match ? f.match.err.toFixed(3) : '', f.p != null ? f.p.toFixed(3) : '']));
-  save((rawState.file ? rawState.file.name.replace(/\.raw$/i, '') : 'run') + '_features.csv', rows.map(r => r.join(',')).join('\n'));
+  save((rawState.file ? rawState.file.name.replace(/\.(raw|mzml|mzxml)(\.gz)?$/i, '') : 'run') + '_features.csv', rows.map(r => r.join(',')).join('\n'));
 });
-$('featSvg').addEventListener('click', () => { const w = 900, h = 420; save((rawState.file ? rawState.file.name.replace(/\.raw$/i, '') : 'run') + '_features.svg', `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${featMapSVG(w, h, { ...pal(false), ink: '#000', mut: '#444', line: '#ccc', font: 'Arial, Helvetica, sans-serif' }, true)}</svg>`); });
+$('featSvg').addEventListener('click', () => { const w = 900, h = 420; save((rawState.file ? rawState.file.name.replace(/\.(raw|mzml|mzxml)(\.gz)?$/i, '') : 'run') + '_features.svg', `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${featMapSVG(w, h, { ...pal(false), ink: '#000', mut: '#444', line: '#ccc', font: 'Arial, Helvetica, sans-serif' }, true)}</svg>`); });
 new ResizeObserver(() => { if (!$('featPanel').hidden) renderFeat(); }).observe($('featMap'));
-function ms1Of(raw, prm) {
-  const ms1 = raw.index.filter((e, i) => { const p = prm[i]; const ms = p ? p['Master Scan Number'] : undefined; return !(typeof ms === 'number' && ms > 0); });
+// scans whose m/z range matches the dominant one within 5 % of its span
+function sameRange(ms1) {
+  // mzML/mzXML without a stored scan window: the range is only the observed one, so keep every MS1 scan
+  if (ms1.some(e => e.window === false)) return { keep: ms1, dom: Math.min(...ms1.map(e => e.low)).toFixed(1) + '-' + Math.max(...ms1.map(e => e.high)).toFixed(1), nOther: 0 };
   const key = e => e.low.toFixed(1) + '-' + e.high.toFixed(1), cnt = {};
   for (const e of ms1) cnt[key(e)] = (cnt[key(e)] || 0) + 1;
-  const dom = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
-  return ms1.filter(e => key(e) === dom);
+  const top = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
+  let lo, hi;
+  if (cnt[top] >= ms1.length / 2) { const r = ms1.find(e => key(e) === top); lo = r.low; hi = r.high; }
+  else { lo = median(ms1.map(e => e.low)); hi = median(ms1.map(e => e.high)); }
+  const tol = 0.05 * (hi - lo), keep = ms1.filter(e => Math.abs(e.low - lo) <= tol && Math.abs(e.high - hi) <= tol);
+  return { keep, dom: lo.toFixed(1) + '-' + hi.toFixed(1), nOther: ms1.length - keep.length };
+}
+function ms1Of(raw, prm) {
+  const ms1 = raw.index.filter((e, i) => { const p = prm[i]; const ms = p ? p['Master Scan Number'] : undefined; return !(typeof ms === 'number' && ms > 0); });
+  return sameRange(ms1).keep;
 }
 function autoWindow(ms1) {
   let k = 0; for (let i = 1; i < ms1.length; i++) if (ms1[i].tic > ms1[k].tic) k = i;
@@ -2887,7 +3106,7 @@ function prepFor(sp) { // pre-smoothing and peak FWHM, as the main view would ch
   const pp = preprocess(sp.mz, sp.y, { step, smoothFWHM: smooth, baselineWidth: +$('base').value || 0 });
   return { native, smooth, fwhm: estimateFWHM(pp.x, pp.y).fwhm };
 }
-function onBatchFiles(list) { batch.files = [...list].filter(f => /\.raw$/i.test(f.name)).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })); $('batchRun').disabled = !batch.files.length; $('batchInfo').textContent = batch.files.length ? `${batch.files.length} .raw file(s) selected. Uses the current pre-processing, deconvolution, peak, sequence and modification settings for every file.` : 'No .raw files in the selection.'; }
+function onBatchFiles(list) { batch.files = [...list].filter(f => /\.(raw|mzml|mzxml)(\.gz)?$/i.test(f.name)).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })); $('batchRun').disabled = !batch.files.length; $('batchInfo').textContent = batch.files.length ? `${batch.files.length} run file(s) selected. Uses the current pre-processing, deconvolution, peak, sequence and modification settings for every file.` : 'No .raw, mzML or mzXML files in the selection.'; }
 $('batchFiles').addEventListener('change', e => onBatchFiles(e.target.files));
 $('batchDir').addEventListener('change', e => onBatchFiles(e.target.files));
 $('batchStop').addEventListener('click', () => { batch.stop = true; });
@@ -2901,7 +3120,7 @@ $('batchRun').addEventListener('click', async () => {
     const pre = `File ${fi + 1} / ${batch.files.length} (${f.name})`;
     try {
       setStatus(pre + ': reading…'); await tick();
-      const raw = await openRaw(f); const prm = await raw.allParams(); const ms1 = ms1Of(raw, prm);
+      const raw = await openRun(f, null, { centroidR: +$('centroidR').value || 30000 }); const prm = await raw.allParams(); const ms1 = ms1Of(raw, prm);
       if (!ms1.length) throw new Error('no MS1 scans');
       const win = mode === 'fixed' && fixed[1] > fixed[0] ? fixed : autoWindow(ms1);
       const scans = ms1.filter(e => e.rt >= win[0] && e.rt <= win[1]); if (!scans.length) throw new Error('no MS1 scans in the RT window');
@@ -2952,7 +3171,7 @@ $('batchZip').addEventListener('click', async () => {
   const files = [{ name: 'batch_summary.csv', data: csv(batchSummaryRows()) }];
   const tmpSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), tp = new Plot(tmpSvg, { id: 'bz', journal: isJournal });
   for (const r of done) {
-    const stem = r.file.replace(/\.raw$/i, '').replace(/[^A-Za-z0-9 _.-]+/g, '_');
+    const stem = r.file.replace(/\.(raw|mzml|mzxml)(\.gz)?$/i, '').replace(/[^A-Za-z0-9 _.-]+/g, '_');
     files.push({ name: `${stem}/peaks.csv`, data: csv(peaksRows(r.peaks, r.species && r.species[0] ? r.species[0].mass : +$('theo').value)) });
     const mrows = [['mass_Da', 'intensity_pct']]; for (let j = 0; j < r.mass.length; j++) mrows.push([r.mass[j].toFixed(3), r.S100[j].toFixed(5)]);
     files.push({ name: `${stem}/mass_spectrum.csv`, data: csv(mrows) });

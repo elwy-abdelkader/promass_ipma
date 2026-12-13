@@ -10,3 +10,5 @@ per-scan "Conversion Parameter A-E" trailer values.
 Sequence mass tables, non-canonical amino acid data, structures (SMILES),
 pI and extinction-coefficient functions are taken from ProMass2
 (https://github.com/elwy-abdelkader/ProMass2).
+
+The mzML MS-Numpress decoders (linear, pic, slof) are an independent JavaScript implementation of the algorithms published in Teleman et al., Mol. Cell. Proteomics 13 (2014) 1537-1542, following the ms-numpress reference implementation (https://github.com/ms-numpress/ms-numpress).

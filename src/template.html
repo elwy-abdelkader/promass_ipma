@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Intact Protein Mass Analyser</title>
-<meta name="claude:search" content="A browser tool that calculates expected protein masses from sequence (including non-canonical amino acids) and deconvolves electrospray mass spectra of intact proteins to neutral average mass, annotating peaks automatically. Open a Thermo .raw file and pick scans on its chromatogram, or paste a text spectrum, set mass and charge ranges, and run a charge-smoothed Richardson-Lucy deconvolution with zoomable spectrum, mass and charge-map plots. Peaks are listed with apex and intensity-weighted average masses, and results export as CSV, SVG, PNG or JSON. Similar to UniDec or MaxEnt deconvolution.">
+<meta name="claude:search" content="A browser tool that calculates expected protein masses from sequence (including non-canonical amino acids) and deconvolves electrospray mass spectra of intact proteins to neutral average mass, annotating peaks automatically. Open a Thermo .raw, mzML or mzXML file and pick scans on its chromatogram, or paste a text spectrum, set mass and charge ranges, and run a charge-smoothed Richardson-Lucy deconvolution with zoomable spectrum, mass and charge-map plots. Peaks are listed with apex and intensity-weighted average masses, and results export as CSV, SVG, PNG or JSON. Similar to UniDec or MaxEnt deconvolution.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
 <style>
@@ -101,20 +101,21 @@ label.chk input{width:18px;height:18px;accent-color:var(--acc)}
   </div></details>
 
   <details class="box" open><summary>1 · Spectrum</summary><div>
-    <label><span>Load a Thermo <b>.raw</b> file, or a text spectrum (m/z, intensity)</span>
-      <input type="file" id="file" accept=".raw,.RAW,.csv,.txt,.tsv,.xy,.asc,.dat,text/plain"></label>
+    <label><span>Load a run file (<b>Thermo .raw</b>, <b>mzML</b>, <b>mzXML</b>, also .gz) or a text spectrum (m/z, intensity)</span>
+      <input type="file" id="file" accept=".raw,.RAW,.mzML,.mzml,.mzXML,.mzxml,.gz,.csv,.txt,.tsv,.xy,.asc,.dat,text/plain"></label>
     <label>…or paste it here
       <textarea id="paste" placeholder="1234.5678  45210&#10;1234.5728  46890&#10;…"></textarea></label>
     <div class="btns"><button class="btn" id="usePaste">Use pasted data</button><button class="btn" id="ex1">Example: 25 kDa, resolved</button><button class="btn" id="ex2">Example: 148 kDa, native</button></div>
     <p class="note" id="dataInfo">No spectrum loaded.</p>
-    <details><summary class="note" style="cursor:pointer"><b>Batch:</b> analyse many .raw files at once</summary><div style="display:grid;gap:8px;margin-top:8px">
-      <label>Select .raw files<input type="file" id="batchFiles" multiple accept=".raw,.RAW"></label>
+    <details><summary class="note" style="cursor:pointer"><b>Batch:</b> analyse many run files at once</summary><div style="display:grid;gap:8px;margin-top:8px">
+      <label>Select run files (.raw, mzML, mzXML)<input type="file" id="batchFiles" multiple accept=".raw,.RAW,.mzML,.mzml,.mzXML,.mzxml,.gz"></label>
       <label>…or a whole folder<input type="file" id="batchDir" webkitdirectory></label>
       <label>RT window<select id="batchRT"><option value="auto">Auto per file (TIC apex, half height)</option><option value="fixed">Same window for all (RT from/to in the chromatogram panel)</option></select></label>
       <div class="btns"><button class="btn pri" id="batchRun" type="button" disabled>Run batch</button><button class="btn" id="batchStop" type="button" disabled>Stop</button></div>
       <p class="note" id="batchInfo">Uses the current pre-processing, deconvolution, peak, sequence and modification settings for every file.</p>
     </div></details>
-    <details><summary class="note" style="cursor:pointer">About .raw support</summary>
+    <details><summary class="note" style="cursor:pointer">About file formats</summary>
+      <p class="note"><b>mzML and mzXML</b> (indexed or not, optionally gzip-compressed) are read in the browser: 32/64-bit arrays, zlib and MS-Numpress (linear, pic, slof) compression. These open formats cover every vendor: convert Bruker (.d), Waters (.raw folders), Agilent (.d), SCIEX (.wiff) or Shimadzu files with ProteoWizard msConvert (MS1 only, <b>profile mode, no peak picking</b>, e.g. <code>msconvert run.d --mzML --filter "msLevel 1"</code>) or the vendor's own export. Centroided spectra are rendered as Gaussian peaks of FWHM = m/z ÷ R before deconvolution: <label style="display:inline">R <input type="number" id="centroidR" value="30000" min="1000" step="1000" style="width:7em"></label>. Profile data are better: centroiding discards peak shape, and unresolved charge-state envelopes may be split into several centroids.</p>
       <p class="note">.raw files are read directly in your browser by an independent decoder (a JavaScript port of the open-source OpenTFRaw reader); no Thermo software or library is involved and nothing is uploaded. Supported: RAW format versions 64 and 66 (Q Exactive, Exploris, Orbitrap Fusion/Lumos/Eclipse/Ascend era), profile-mode MS1. Each scan is converted to m/z with its own stored calibration before averaging. A text spectrum exported from Qual Browser (right-click → Export &gt; Clipboard (Exact Mass)) also works.</p></details>
   </div></details>
 
@@ -322,11 +323,11 @@ tbody tr{cursor:pointer}
 </main>
 <footer class="site">
   <div><b>ProMass + IPMA</b> · <span id="appVer"></span> · Developed by <b>Elwy Abdelkader</b>, Research School of Chemistry, Australian National University.</div>
-  <div>Sequence masses and ncAA data from <a href="https://github.com/elwy-abdelkader/ProMass2" target="_blank" rel="noopener">ProMass2</a>. Thermo .raw decoding is a JavaScript port of <a href="https://github.com/Sigilweaver/OpenTFRaw" target="_blank" rel="noopener">OpenTFRaw</a> (Apache-2.0). Source and licence: <a href="https://github.com/elwy-abdelkader/promass_ipma" target="_blank" rel="noopener">github.com/elwy-abdelkader/promass_ipma</a>. Runs entirely in your browser; no data are uploaded.</div>
+  <div>Sequence masses and ncAA data from <a href="https://github.com/elwy-abdelkader/ProMass2" target="_blank" rel="noopener">ProMass2</a>. Thermo .raw decoding is a JavaScript port of <a href="https://github.com/Sigilweaver/OpenTFRaw" target="_blank" rel="noopener">OpenTFRaw</a> (Apache-2.0); mzML/mzXML reading includes an implementation of the <a href="https://github.com/ms-numpress/ms-numpress" target="_blank" rel="noopener">MS-Numpress</a> decoders. Source and licence: <a href="https://github.com/elwy-abdelkader/promass_ipma" target="_blank" rel="noopener">github.com/elwy-abdelkader/promass_ipma</a>. Runs entirely in your browser; no data are uploaded.</div>
 </footer>
 
 <script>
-const APP_VERSION = 'v1.3.0', APP_DATE = '2026-12-13', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
+const APP_VERSION = 'v1.4.0', APP_DATE = '2026-12-13', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
 document.getElementById('appVer').textContent = `Version ${APP_VERSION} (${APP_DATE})`;
 /*CORE*/
 </script>
@@ -611,7 +612,7 @@ const mapRO = new ResizeObserver(renderMap); mapRO.observe(mapSvg);
 // ---------- plots ----------
 const isJournal = () => $('figStyle').value === 'journal';
 const mzP = new Plot($('mzPlot'), { id: 'mz', empty: 'Load a spectrum', journal: isJournal });
-const ticP = new Plot($('ticPlot'), { id: 'tic', empty: 'Load a .raw file', select: true, onSelect: (a, b) => { $('rt0').value = a.toFixed(2); $('rt1').value = b.toFixed(2); rtUpdate(); } });
+const ticP = new Plot($('ticPlot'), { id: 'tic', empty: 'Load a run file', select: true, onSelect: (a, b) => { $('rt0').value = a.toFixed(2); $('rt1').value = b.toFixed(2); rtUpdate(); } });
 const massP = new Plot($('massPlot'), { id: 'ms', empty: 'Run a deconvolution', journal: isJournal, onZoom: (a, b) => { mapState.x0 = a; mapState.x1 = b; renderMap(); }, onClick: x => {
   if (!st.peaks.length) return;
   let best = -1, bd = Infinity;
@@ -692,7 +693,9 @@ $('file').addEventListener('change', async e => {
   setStatus('Reading ' + f.name + '…');
   const head = new Uint8Array(await f.slice(0, 20).arrayBuffer());
   const isRaw = head[0] === 0x01 && head[1] === 0xa1 && head[2] === 0x46; // 0xa101 + "F" of UTF-16 "Finnigan"
-  if (isRaw) loadRaw(f); else loadText(await f.text(), f.name);
+  const isGz = head[0] === 0x1f && head[1] === 0x8b, txt = new TextDecoder('iso-8859-1').decode(head);
+  const isXml = /\.(mzml|mzxml)(\.gz)?$/i.test(f.name) || isGz || /^\s*<\?xml|^\s*<(indexedmzML|mzML|mzXML)/.test(txt);
+  if (isRaw || isXml) loadRaw(f); else loadText(await f.text(), f.name);
 });
 
 // ---------- .raw import ----------
@@ -700,17 +703,16 @@ const rawState = { raw: null, file: null, ms1: [], rt: null, tic: null };
 async function loadRaw(file) {
   try {
     const t0 = performance.now();
-    const raw = await openRaw(file, t => setStatus(t + '…'));
+    const raw = await openRun(file, t => setStatus(t + '…'), { centroidR: +$('centroidR').value || 30000 });
     setStatus('Reading scan parameters…');
     const prm = await raw.allParams((d, n) => { $('prog').style.width = (d / n * 100).toFixed(0) + '%'; });
     // MS1 = no master scan (DDA/DIA children carry the parent scan number)
     const ms1 = raw.index.filter((e, i) => { const p = prm[i]; const ms = p ? p['Master Scan Number'] : undefined; return !(typeof ms === 'number' && ms > 0); });
     if (!ms1.length) throw new Error('No MS1 scans found.');
-    // keep the dominant scan range
-    const key = e => e.low.toFixed(1) + '-' + e.high.toFixed(1), cnt = {};
-    for (const e of ms1) cnt[key(e)] = (cnt[key(e)] || 0) + 1;
-    const dom = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
-    rawState.ms1 = ms1.filter(e => key(e) === dom);
+    // keep the dominant scan range (within 5 % of its span: files without a stored scan window report
+    // each scan's observed m/z range, which varies slightly from scan to scan)
+    const { keep: kept, dom, nOther } = sameRange(ms1);
+    rawState.ms1 = kept; const cnt = { a: 1 }; if (nOther) cnt.b = 1;
     rawState.raw = raw; rawState.file = file; if (typeof feat !== 'undefined') { feat.list = []; feat.segs = []; feat.sel = -1; } $('featPanel').hidden = true;
     rawState.rt = Float64Array.from(rawState.ms1, e => e.rt);
     let mx = 0; for (const e of rawState.ms1) if (e.tic > mx) mx = e.tic;
@@ -718,9 +720,10 @@ async function loadRaw(file) {
     const coOK = !!raw.coefficients(await raw.params(rawState.ms1[0].scan));
     $('ticPanel').hidden = false;
     ticP.set({ series: [{ x: rawState.rt, y: rawState.tic, c: 'ink', w: 1.2 }], regions: [], xmin: rawState.rt[0], xmax: rawState.rt[rawState.rt.length - 1], xlabel: 'Retention time (min)', ylabel: 'TIC (%)', xname: 'RT', xdec: 2 });
-    $('dataInfo').textContent = `${file.name}: RAW v${raw.version}, ${raw.nScans} scans (${rawState.ms1.length} MS1, m/z ${dom.replace('-', '–')}), RT ${fmt(raw.index[0].rt, 2)}–${fmt(raw.index[raw.index.length - 1].rt, 2)} min.` + (Object.keys(cnt).length > 1 ? ` ${ms1.length - rawState.ms1.length} MS1 scans with a different m/z range were excluded.` : '');
+    $('dataInfo').textContent = `${file.name}: ${raw.format || 'RAW v' + raw.version}, ${raw.nScans} spectra (${rawState.ms1.length} MS1, m/z ${dom.replace('-', '–')}), RT ${fmt(raw.index[0].rt, 2)}–${fmt(raw.index[raw.index.length - 1].rt, 2)} min.` + (nOther ? ` ${nOther} MS1 scans with a different m/z range were excluded.` : '');
     $('prog').style.width = '0%';
-    if (!coOK) setStatus('Warning: no frequency-to-m/z calibration found in the scan trailer; m/z values may be wrong for this file.', true);
+    if (raw.centroided) setStatus(`Opened. ${raw.nCentroid} MS1 spectra are centroided; they are rendered as Gaussian peaks (R = ${raw.centroidR}) before averaging. Profile-mode data give better results.`, true);
+    else if (!coOK) setStatus('Warning: no frequency-to-m/z calibration found in the scan trailer; m/z values may be wrong for this file.', true);
     else setStatus(`Opened in ${Math.round(performance.now() - t0)} ms. Select the protein's elution window on the chromatogram, then press "Average scans".`);
     autoRT();
   } catch (e) { setStatus('Could not read ' + file.name + ': ' + (e.message || e), true); }
@@ -1269,7 +1272,7 @@ const feat = { list: [], segs: [], sel: -1, stop: false, running: false };
 const eicP = new Plot($('eicPlot'), { id: 'eic', empty: 'Run feature finding' });
 $('featStop').addEventListener('click', () => { feat.stop = true; });
 $('featRun').addEventListener('click', async () => {
-  if (feat.running || !rawState.raw || !rawState.ms1.length) return setStatus('Open a .raw file first.', true);
+  if (feat.running || !rawState.raw || !rawState.ms1.length) return setStatus('Open a run file (.raw, mzML or mzXML) first.', true);
   const { p: p0, errs } = readParams(); if (errs.length) return setStatus(errs.join(' '), true);
   const ms1a = rawState.ms1, dtScan = ms1a.length > 1 ? (ms1a[ms1a.length - 1].rt - ms1a[0].rt) / (ms1a.length - 1) : 0.02;
   let segW = +$('featSeg').value;
@@ -1422,16 +1425,26 @@ $('featAnalyse').addEventListener('click', async () => { const f = feat.list[fea
 $('featCsv').addEventListener('click', () => {
   const rows = [['feature', 'mass_Da', 'mass_sd_Da', 'rt_apex_min', 'window_start_min', 'window_end_min', 'rt_first_min', 'rt_last_min', 'segments', 'pct_total_xic', 'snr', 'assignment', 'confidence', 'error_Da', 'p_chance']];
   feat.list.forEach((f, i) => rows.push([i + 1, f.mass.toFixed(3), f.massSD.toFixed(3), f.apexRT.toFixed(3), f.win[0].toFixed(3), f.win[1].toFixed(3), f.rtStart.toFixed(3), f.rtEnd.toFixed(3), f.n, Number.isFinite(f.pctX) ? f.pctX.toFixed(2) : f.pct.toFixed(2), Number.isFinite(f.snr) ? f.snr.toFixed(1) : '', '"' + (f.match ? f.match.text : '') + '"', f.match ? f.match.tier : '', f.match ? f.match.err.toFixed(3) : '', f.p != null ? f.p.toFixed(3) : '']));
-  save((rawState.file ? rawState.file.name.replace(/\.raw$/i, '') : 'run') + '_features.csv', rows.map(r => r.join(',')).join('\n'));
+  save((rawState.file ? rawState.file.name.replace(/\.(raw|mzml|mzxml)(\.gz)?$/i, '') : 'run') + '_features.csv', rows.map(r => r.join(',')).join('\n'));
 });
-$('featSvg').addEventListener('click', () => { const w = 900, h = 420; save((rawState.file ? rawState.file.name.replace(/\.raw$/i, '') : 'run') + '_features.svg', `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${featMapSVG(w, h, { ...pal(false), ink: '#000', mut: '#444', line: '#ccc', font: 'Arial, Helvetica, sans-serif' }, true)}</svg>`); });
+$('featSvg').addEventListener('click', () => { const w = 900, h = 420; save((rawState.file ? rawState.file.name.replace(/\.(raw|mzml|mzxml)(\.gz)?$/i, '') : 'run') + '_features.svg', `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${featMapSVG(w, h, { ...pal(false), ink: '#000', mut: '#444', line: '#ccc', font: 'Arial, Helvetica, sans-serif' }, true)}</svg>`); });
 new ResizeObserver(() => { if (!$('featPanel').hidden) renderFeat(); }).observe($('featMap'));
-function ms1Of(raw, prm) {
-  const ms1 = raw.index.filter((e, i) => { const p = prm[i]; const ms = p ? p['Master Scan Number'] : undefined; return !(typeof ms === 'number' && ms > 0); });
+// scans whose m/z range matches the dominant one within 5 % of its span
+function sameRange(ms1) {
+  // mzML/mzXML without a stored scan window: the range is only the observed one, so keep every MS1 scan
+  if (ms1.some(e => e.window === false)) return { keep: ms1, dom: Math.min(...ms1.map(e => e.low)).toFixed(1) + '-' + Math.max(...ms1.map(e => e.high)).toFixed(1), nOther: 0 };
   const key = e => e.low.toFixed(1) + '-' + e.high.toFixed(1), cnt = {};
   for (const e of ms1) cnt[key(e)] = (cnt[key(e)] || 0) + 1;
-  const dom = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
-  return ms1.filter(e => key(e) === dom);
+  const top = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
+  let lo, hi;
+  if (cnt[top] >= ms1.length / 2) { const r = ms1.find(e => key(e) === top); lo = r.low; hi = r.high; }
+  else { lo = median(ms1.map(e => e.low)); hi = median(ms1.map(e => e.high)); }
+  const tol = 0.05 * (hi - lo), keep = ms1.filter(e => Math.abs(e.low - lo) <= tol && Math.abs(e.high - hi) <= tol);
+  return { keep, dom: lo.toFixed(1) + '-' + hi.toFixed(1), nOther: ms1.length - keep.length };
+}
+function ms1Of(raw, prm) {
+  const ms1 = raw.index.filter((e, i) => { const p = prm[i]; const ms = p ? p['Master Scan Number'] : undefined; return !(typeof ms === 'number' && ms > 0); });
+  return sameRange(ms1).keep;
 }
 function autoWindow(ms1) {
   let k = 0; for (let i = 1; i < ms1.length; i++) if (ms1[i].tic > ms1[k].tic) k = i;
@@ -1445,7 +1458,7 @@ function prepFor(sp) { // pre-smoothing and peak FWHM, as the main view would ch
   const pp = preprocess(sp.mz, sp.y, { step, smoothFWHM: smooth, baselineWidth: +$('base').value || 0 });
   return { native, smooth, fwhm: estimateFWHM(pp.x, pp.y).fwhm };
 }
-function onBatchFiles(list) { batch.files = [...list].filter(f => /\.raw$/i.test(f.name)).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })); $('batchRun').disabled = !batch.files.length; $('batchInfo').textContent = batch.files.length ? `${batch.files.length} .raw file(s) selected. Uses the current pre-processing, deconvolution, peak, sequence and modification settings for every file.` : 'No .raw files in the selection.'; }
+function onBatchFiles(list) { batch.files = [...list].filter(f => /\.(raw|mzml|mzxml)(\.gz)?$/i.test(f.name)).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })); $('batchRun').disabled = !batch.files.length; $('batchInfo').textContent = batch.files.length ? `${batch.files.length} run file(s) selected. Uses the current pre-processing, deconvolution, peak, sequence and modification settings for every file.` : 'No .raw, mzML or mzXML files in the selection.'; }
 $('batchFiles').addEventListener('change', e => onBatchFiles(e.target.files));
 $('batchDir').addEventListener('change', e => onBatchFiles(e.target.files));
 $('batchStop').addEventListener('click', () => { batch.stop = true; });
@@ -1459,7 +1472,7 @@ $('batchRun').addEventListener('click', async () => {
     const pre = `File ${fi + 1} / ${batch.files.length} (${f.name})`;
     try {
       setStatus(pre + ': reading…'); await tick();
-      const raw = await openRaw(f); const prm = await raw.allParams(); const ms1 = ms1Of(raw, prm);
+      const raw = await openRun(f, null, { centroidR: +$('centroidR').value || 30000 }); const prm = await raw.allParams(); const ms1 = ms1Of(raw, prm);
       if (!ms1.length) throw new Error('no MS1 scans');
       const win = mode === 'fixed' && fixed[1] > fixed[0] ? fixed : autoWindow(ms1);
       const scans = ms1.filter(e => e.rt >= win[0] && e.rt <= win[1]); if (!scans.length) throw new Error('no MS1 scans in the RT window');
@@ -1510,7 +1523,7 @@ $('batchZip').addEventListener('click', async () => {
   const files = [{ name: 'batch_summary.csv', data: csv(batchSummaryRows()) }];
   const tmpSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), tp = new Plot(tmpSvg, { id: 'bz', journal: isJournal });
   for (const r of done) {
-    const stem = r.file.replace(/\.raw$/i, '').replace(/[^A-Za-z0-9 _.-]+/g, '_');
+    const stem = r.file.replace(/\.(raw|mzml|mzxml)(\.gz)?$/i, '').replace(/[^A-Za-z0-9 _.-]+/g, '_');
     files.push({ name: `${stem}/peaks.csv`, data: csv(peaksRows(r.peaks, r.species && r.species[0] ? r.species[0].mass : +$('theo').value)) });
     const mrows = [['mass_Da', 'intensity_pct']]; for (let j = 0; j < r.mass.length; j++) mrows.push([r.mass[j].toFixed(3), r.S100[j].toFixed(5)]);
     files.push({ name: `${stem}/mass_spectrum.csv`, data: csv(mrows) });
