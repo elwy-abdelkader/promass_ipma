@@ -158,10 +158,12 @@ function envelopeCheck(q, raw, R, analyzer, cands, accPpm) {
 // ones too if opts.tentative); the rest go to "unassigned / ambiguous". Peaks flagged as harmonics are
 // artefacts and are left out of the total. Within a group, a peak whose near-equal alternatives disagree
 // on that group's attribute is counted as ambiguous for that group only.
-const COMP_GROUPS = ['ncAA site', 'Tag cleavage', 'N-terminal Met', 'Chromophore', 'Disulfides', 'Modification'];
+const COMP_GROUPS = ['ncAA site', 'Termini', 'Tag cleavage', 'N-terminal Met', 'Chromophore', 'Disulfides', 'Modification'];
 function compAttrs(h) {
   const sp = h.sp, a = {};
+  if (sp.siteRemoved) a['ncAA site'] = 'site removed by truncation';
   if (sp.ncaaState) a['ncAA site'] = sp.ncaaState === 'incorporated' ? 'ncAA incorporated' : sp.ncaaState === 'degraded' ? 'ncAA incorporated, side chain changed' : sp.ncaaState === 'truncated' ? 'truncated at ncAA site' : sp.ncaaState.replace('mis:', '') + ' misincorporated';
+  a['Termini'] = sp.term === 'N' ? 'N-terminally truncated' : sp.term === 'C' ? 'C-terminally truncated' : sp.frag ? 'chromophore-hydrolysis fragment' : 'intact termini';
   if (sp.cleave) a['Tag cleavage'] = sp.cleave;
   if (sp.met) a['N-terminal Met'] = sp.met === 'kept' ? 'Met retained' : sp.met === 'removed' ? 'Met removed' : 'Met removed + acetylated';
   if (sp.chrom || sp.frag) a['Chromophore'] = sp.frag ? 'acylimine hydrolysed (fragments)' : { green: 'mature (green)', red: 'mature (red)', custom: 'mature', dehydrated: 'cyclised, not oxidised', immature: 'immature' }[sp.chrom] || sp.chrom;

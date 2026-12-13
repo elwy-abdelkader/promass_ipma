@@ -90,7 +90,8 @@ label.chk input{width:18px;height:18px;accent-color:var(--acc)}
     <div class="row"><label>N-terminal Met<select id="seqMet"><option value="auto">Auto (E. coli MetAP rule)</option><option value="keep">Retained</option><option value="remove">Removed</option><option value="removeAc">Removed + N-acetylated</option></select></label>
       <label>Disulfides<select id="seqSS"><option value="reduced">Reduced (expected 0)</option><option value="oxidised">All formed</option><option value="either">Either (no preference)</option></select></label></div>
     <div class="row"><label>Protease / tag removal<select id="seqProt"><option value="none">None</option><option value="TEV">TEV (ENLYFQ↓G)</option><option value="HRV3C">HRV 3C (LEVLFQ↓GP)</option><option value="thrombin">Thrombin (LVPR↓GS)</option><option value="FXa">Factor Xa (IEGR↓)</option><option value="EK">Enterokinase (DDDDK↓)</option></select><span class="h">product = fragment without His₆</span></label>
-      <label class="chk" style="align-self:end"><input type="checkbox" id="seqTrunc" checked> Truncation at ncAA site</label></div>
+      <label class="chk" style="align-self:end"><input type="checkbox" id="seqTrunc" checked> Truncation at ncAA site</label>
+      <label title="Ragged N- and C-terminal truncations (proteolysis) of the expected product, up to this many residues from each end; 0 = off">Terminal truncations (residues)<input type="number" id="seqTerm" value="20" min="0" max="60" step="1"></label></div>
     <div><span class="note">Misincorporation at ncAA sites:</span><div class="cats" id="misAA"></div></div>
     <div class="row"><label>Chromophore (fluorescent proteins)<select id="chromType"><option value="none">None</option><option value="gfp">GFP-type: −H₂O −2H (−20.03 Da)</option><option value="red">Red, DsRed/mCherry-type: −H₂O −4H (−22.05 Da)</option><option value="custom">Custom shift</option></select></label>
       <label>Triad position<input type="number" id="chromPos" min="1" step="1" placeholder="auto"><span class="h">first residue of x-Y-G; blank = auto</span></label></div>
@@ -237,6 +238,7 @@ tbody tr{cursor:pointer}
         <label>Iterations / segment<input type="number" id="featIter" value="40" min="5" step="5"></label>
         <label>Link tolerance (Da)<input type="number" id="featTol" value="2" min="0.1" step="0.5"></label>
         <label>Report above (% of total)<input type="number" id="featMin" value="0.5" min="0" step="0.5"></label>
+        <label title="Re-deconvolve each feature's own elution window at the full settings and keep only features found there as a real (non-harmonic) peak">Confirm top<input type="number" id="featConf" value="6" min="0" max="30" step="1"></label>
         <button class="btn pri" id="featRun" type="button">Find features</button><button class="btn" id="featStop" type="button" disabled>Stop</button>
       </div>
       <p class="hint">Splits the eluting part of the run into RT segments, deconvolves each with the current mass, charge and pre-processing settings (fewer iterations, mass bin ≥ 1 Da), then links masses across segments into features (mass × RT). Co-eluting species are separated by mass; species eluting at different times are separated even when their masses are close. Click a feature to select its elution window, then analyse it at full settings.</p>
@@ -248,7 +250,7 @@ tbody tr{cursor:pointer}
     <p class="hint" id="featInfo"></p>
     <svg class="plot" id="featMap" style="height:300px;cursor:pointer" aria-label="Feature map, retention time against mass"></svg>
     <svg class="plot" id="eicPlot" style="height:200px" aria-label="Elution profiles of the features"></svg>
-    <div class="scroll"><table><thead><tr><th>#</th><th>Mass (Da)</th><th>± SD across RT</th><th>RT apex (min)</th><th>Elution window (min)</th><th>Segments</th><th>% of total (XIC)</th><th>S/N (n z)</th><th>Δ expected (Da)</th><th class="l">Assignment</th></tr></thead><tbody id="featBody"></tbody></table></div>
+    <div class="scroll"><table><thead><tr><th>#</th><th>Mass (Da)</th><th>± SD across RT</th><th>RT apex (min)</th><th>Elution window (min)</th><th>Confirmed</th><th>% of total (XIC)</th><th>S/N (n z)</th><th>Δ expected (Da)</th><th class="l">Assignment</th></tr></thead><tbody id="featBody"></tbody></table></div>
   </section>
 
   <section class="panel">
@@ -324,7 +326,7 @@ tbody tr{cursor:pointer}
 </footer>
 
 <script>
-const APP_VERSION = 'v1.2.0', APP_DATE = '2026-12-13', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
+const APP_VERSION = 'v1.3.0', APP_DATE = '2026-12-13', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
 document.getElementById('appVer').textContent = `Version ${APP_VERSION} (${APP_DATE})`;
 /*CORE*/
 </script>
@@ -875,7 +877,7 @@ function updateSeq() {
   if (bad) { seqState.err = `Unknown residue "${bad.a}" at position ${bad.pos}.`; $('seqInfo').textContent = seqState.err; $('spPanel').hidden = true; reassign(); return; }
   const ncaa = [...$('ncaaSites').querySelectorAll('select')].map(s => { if (!s.value) return null; const [v, ...n] = s.value.split('|'); const name = n.join('|'); return { mw: +v, name, f: ncaaResidueFormula(name) }; });
   const ct = $('chromType').value; $('chromCustomL').hidden = ct !== 'custom'; $('chromFragL').hidden = ct !== 'red';
-  const opt = { met: $('seqMet').value, ss: $('seqSS').value, protease: $('seqProt').value, trunc: $('seqTrunc').checked, mis: [...$('misAA').querySelectorAll('input:checked')].map(i => i.dataset.aa), ncaa, chrom: { type: ct, pos: +$('chromPos').value || 0, custom: $('chromCustom').value.trim(), frag: $('chromFrag').checked } };
+  const opt = { met: $('seqMet').value, ss: $('seqSS').value, protease: $('seqProt').value, trunc: $('seqTrunc').checked, termTrunc: +$('seqTerm').value || 0, mis: [...$('misAA').querySelectorAll('input:checked')].map(i => i.dataset.aa), ncaa, chrom: { type: ct, pos: +$('chromPos').value || 0, custom: $('chromCustom').value.trim(), frag: $('chromFrag').checked } };
   const plain = seq.replace(/X/g, '');
   const ext = calcExt(plain); let extN = 0;
   ncaa.forEach(n => { if (!n) return; const e = (NCAA_EXT[n.name] || []).find(x => x.wl === 280); if (e) extN += e.eps; });
@@ -936,7 +938,7 @@ $('spAll').addEventListener('click', () => { seqState.showAll = !seqState.showAl
 $('spCsv').addEventListener('click', () => { const ob = speciesObservations(), { obs, tent, poss } = ob; const rows = [['rank', 'species', 'observed', 'observed_peaks', 'average_mass_Da', 'monoisotopic_mass_Da', 'formula', 'delta_vs_expected_Da', 'length_aa', 'expected', 'sequence']]; const m = seqState.species[0]; speciesOrder(seqState.species, ob).forEach(i => { const s = seqState.species[i], o = obs.get(s), t = tent.get(s), p = poss.get(s); rows.push([i + 1, '"' + s.label + '"', o ? 'observed (confident)' : t ? 'tentative' : p ? 'candidate only' : '', '"' + (o || t || p || []).map(e => 'peak ' + e.peak + ' ' + e.q.avg.toFixed(2) + (e.mods ? ' + ' + e.mods : '')).join('; ') + '"', s.mass.toFixed(3), s.mono ? s.mono.toFixed(4) : '', s.formula ? fStr(s.formula) : '', (s.mass - m.mass).toFixed(3), s.len, s.main ? 'yes' : '', s.seq]); }); const t = csv(rows); save(`${base()}_expected_species_${stamp()}.csv`, t, t); });
 let seqT = 0;
 $('seq').addEventListener('input', () => { clearTimeout(seqT); seqT = setTimeout(updateSeq, 250); });
-for (const id of ['seqMet', 'seqSS', 'seqProt', 'seqTrunc', 'ncaaCustom', 'chromType', 'chromPos', 'chromCustom', 'chromFrag']) $(id).addEventListener('change', updateSeq);
+for (const id of ['seqMet', 'seqSS', 'seqProt', 'seqTrunc', 'seqTerm', 'ncaaCustom', 'chromType', 'chromPos', 'chromCustom', 'chromFrag']) $(id).addEventListener('change', updateSeq);
 $('misAA').addEventListener('change', updateSeq);
 $('ncaaSites').addEventListener('change', e => { const s = e.target.closest('select'); if (s) drawSmiles(+s.dataset.k); updateSeq(); });
 
@@ -1166,7 +1168,7 @@ function peaksRows(peaks = st.peaks, theo = +$('theo').value) {
   peaks.forEach((q, i) => { const dd = theo > 0 ? q.avg - theo : NaN; const mf = q.monoFit; rows.push([i + 1, q.avg.toFixed(3), q.zm && q.zm.n > 1 ? q.zm.sd.toFixed(3) : '', q.zm ? q.zm.n : '', Number.isFinite(q.mono) ? q.mono.toFixed(5) : '', mf && mf.n > 1 ? mf.sd.toFixed(5) : '', mf ? mf.n : '', q.apex.toFixed(3), Number.isFinite(dd) ? dd.toFixed(3) : '', Number.isFinite(dd) ? (dd / theo * 1e6).toFixed(2) : '', q.height.toFixed(2), q.pct.toFixed(2), q.fwhm.toFixed(2), q.lo.toFixed(2), q.hi.toFixed(2), qq(q.zText), q.mod ? q.mod.ref.toFixed(3) : '', q.mod ? q.mod.delta.toFixed(3) : '', qq(q.mod ? modText(q.mod) : ''), qq(q.flag)]); });
   return rows;
 }
-function paramsObj() { const { p } = readParams(); return { tool: 'ProMass + IPMA (charge-smoothed Richardson-Lucy deconvolution)', version: APP_VERSION, version_date: APP_DATE, exported: new Date().toString(), spectrum: st.name, preprocessing: preOpts(p.gridStep), deconvolution: p, peaks: { min_height_pct: +$('pThr').value, window_Da: +$('pWin').value, centroid_cutoff_pct: +$('pFrac').value, theoretical_Da: +$('theo').value || null }, sequence: cleanSeq($('seq').value) || null, sequence_options: { chromophore: { type: $('chromType').value, position: +$('chromPos').value || 'auto', custom: $('chromCustom').value, fragments: $('chromFrag').checked }, met: $('seqMet').value, disulfides: $('seqSS').value, protease: $('seqProt').value, truncation: $('seqTrunc').checked, misincorporation: [...$('misAA').querySelectorAll('input:checked')].map(i => i.dataset.aa), ncaa: [...$('ncaaSites').querySelectorAll('select')].map(s => s.value.split('|').slice(1).join('|') || null) }, expected_mass_Da: seqState.species[0] ? +seqState.species[0].mass.toFixed(3) : null, proton_mass: PROTON, result: st.res ? { iterations: st.res.iter, r2: st.res.r2, seconds: st.time } : null }; }
+function paramsObj() { const { p } = readParams(); return { tool: 'ProMass + IPMA (charge-smoothed Richardson-Lucy deconvolution)', version: APP_VERSION, version_date: APP_DATE, exported: new Date().toString(), spectrum: st.name, preprocessing: preOpts(p.gridStep), deconvolution: p, peaks: { min_height_pct: +$('pThr').value, window_Da: +$('pWin').value, centroid_cutoff_pct: +$('pFrac').value, theoretical_Da: +$('theo').value || null }, sequence: cleanSeq($('seq').value) || null, sequence_options: { chromophore: { type: $('chromType').value, position: +$('chromPos').value || 'auto', custom: $('chromCustom').value, fragments: $('chromFrag').checked }, met: $('seqMet').value, disulfides: $('seqSS').value, protease: $('seqProt').value, truncation: $('seqTrunc').checked, terminal_truncations: +$('seqTerm').value || 0, misincorporation: [...$('misAA').querySelectorAll('input:checked')].map(i => i.dataset.aa), ncaa: [...$('ncaaSites').querySelectorAll('select')].map(s => s.value.split('|').slice(1).join('|') || null) }, expected_mass_Da: seqState.species[0] ? +seqState.species[0].mass.toFixed(3) : null, proton_mass: PROTON, result: st.res ? { iterations: st.res.iter, r2: st.res.r2, seconds: st.time } : null }; }
 
 document.querySelectorAll('.tools[data-plot]').forEach(tb => tb.addEventListener('click', async e => {
   const b = e.target.closest('button[data-a]'); if (!b) return;
@@ -1339,7 +1341,29 @@ $('featRun').addEventListener('click', async () => {
       const tx = cand.reduce((a, f) => a + (f.xicArea || 0), 0); for (const f of cand) f.pctX = tx > 0 && f.xic ? f.xicArea / tx * 100 : NaN;
     }
     const minPct = +$('featMin').value || 0;
-    feat.all = fl; feat.list = cand.filter(f => (Number.isFinite(f.pctX) ? f.pctX : f.pct) >= minPct && !(f.snr < 3)).sort((a, b) => (Number.isFinite(b.pctX) ? b.pctX : -1) - (Number.isFinite(a.pctX) ? a.pctX : -1) || b.total - a.total);
+    let L0 = cand.filter(f => (Number.isFinite(f.pctX) ? f.pctX : f.pct) >= minPct && !(f.snr < 3)).sort((a, b) => (Number.isFinite(b.pctX) ? b.pctX : -1) - (Number.isFinite(a.pctX) ? a.pctX : -1) || b.total - a.total);
+    // confirmation: full-settings deconvolution of each feature's own window (shared between features
+    // whose windows overlap by ≥ 70 %); a feature is confirmed if a non-harmonic peak lies within
+    // max(2·link tolerance, 0.03 % of the mass). Its mass is then taken from that peak.
+    const nConf = Math.max(0, Math.round(+$('featConf').value || 0)), cache = [];
+    const p1 = { ...p0 };
+    for (let fi = 0; fi < Math.min(nConf, L0.length) && !feat.stop; fi++) {
+      const f = L0[fi], w = f.win || [f.rtStart, f.rtEnd];
+      let c = cache.find(c => { const ov = Math.min(c.w[1], w[1]) - Math.max(c.w[0], w[0]); return ov >= 0.7 * Math.max(c.w[1] - c.w[0], w[1] - w[0]); });
+      if (!c) {
+        const sc = ms1.filter(e => e.rt >= w[0] - 1e-6 && e.rt <= w[1] + 1e-6); if (!sc.length) continue;
+        const sp = await averageScans(rawState.raw, sc.map(e => e.scan)), pr1 = prepFor(sp);
+        const pp = { ...p1, fwhm: pr1.fwhm, gridStep: ($('gstep').value.trim().toLowerCase() === 'auto' || !$('gstep').value.trim()) ? Math.max(pr1.native, pr1.fwhm / 8) : +$('gstep').value };
+        const r = await deconvolve(sp, pp, { mzMin: 0, mzMax: 0, step: pp.gridStep, smoothFWHM: pr1.smooth, baselineWidth: +$('base').value || 0 }, (d, n) => { $('prog').style.width = (d / n * 100).toFixed(0) + '%'; setStatus(`Features: confirming ${fi + 1} / ${Math.min(nConf, L0.length)} (RT ${w[0].toFixed(2)}–${w[1].toFixed(2)}), iteration ${d} / ${n}`); }, () => feat.stop);
+        c = { w, peaks: pickPeaks(r.res.mass, r.res.S, { thresh: ui.thr, window: ui.win || 10, frac: ui.frac }) }; cache.push(c);
+      }
+      const tolC = Math.max(2 * (+$('featTol').value || 2), 3e-4 * f.mass);
+      const near = c.peaks.filter(q => Math.abs(q.avg - f.mass) <= tolC).sort((a, b) => b.height - a.height)[0];
+      f.checked = true; f.confirmed = !!near && !/harmonic/.test(near.flag || '');
+      if (near) { f.quickMass = f.mass; f.mass = near.avg; f.confNote = /harmonic/.test(near.flag || '') ? near.flag : ''; }
+      f.nearby = c.peaks.filter(q => q !== near && !/harmonic/.test(q.flag || '') && Math.abs(q.avg - f.mass) <= 0.05 * f.mass).length;
+    }
+    feat.all = fl; feat.unconfirmed = L0.filter(f => f.checked && !f.confirmed); feat.list = L0.filter(f => !f.checked || f.confirmed);
     // annotate feature masses with the sequence species
     if (ui.modOn && ui.seqAnnot && ui.species.length) {
       const mods = ui.mods.filter(m => !DUPN.has(m.n)), qs = feat.list.map(f => ({ avg: f.mass }));
@@ -1348,7 +1372,7 @@ $('featRun').addEventListener('click', async () => {
     }
     feat.segs = out; feat.sel = feat.list.length ? 0 : -1;
     $('featPanel').hidden = false; renderFeat();
-    setStatus(`${feat.stop ? 'Stopped. ' : ''}${feat.list.length} features from ${out.length} segments (${segs.reduce((a, g) => a + g.scans.length, 0)} scans) in ${((performance.now() - t0) / 1000).toFixed(1)} s. ${fl.length - feat.list.length} weaker (S/N < 3 or below the reporting threshold), single-segment or harmonic features hidden.`);
+    setStatus(`${feat.stop ? 'Stopped. ' : ''}${feat.list.length} features (${feat.list.filter(f => f.confirmed).length} confirmed at full settings${feat.unconfirmed.length ? `, ${feat.unconfirmed.length} not confirmed and hidden: ${feat.unconfirmed.map(f => fmt(f.mass, 0) + ' Da').join(', ')}` : ''}) from ${out.length} segments (${segs.reduce((a, g) => a + g.scans.length, 0)} scans) in ${((performance.now() - t0) / 1000).toFixed(1)} s. ${fl.length - feat.list.length} weaker (S/N < 3 or below the reporting threshold), single-segment or harmonic features hidden.`);
   } catch (e) { setStatus(e.message || String(e), true); }
   feat.running = false; $('featRun').disabled = false; $('featStop').disabled = true; $('prog').style.width = '0%';
 });
@@ -1378,8 +1402,8 @@ function renderFeat() {
   const svg = $('featMap'), w = svg.clientWidth || 800, h = svg.clientHeight || 300, P = pal(false);
   svg.setAttribute('viewBox', `0 0 ${w} ${h}`); svg.innerHTML = featMapSVG(w, h, P, false);
   const L = feat.list, exp = seqState.species[0];
-  $('featInfo').textContent = L.length ? `${L.length} features. Circle area ∝ integrated extracted-ion chromatogram (XIC: the feature's charge states summed, local background subtracted); the solid line is the XIC half-height elution window. Charge states that overlap a stronger co-eluting feature are left out of the XIC; a feature with fewer than 3 clean charge states has no XIC (small circle, dashed line = RT range where deconvolution found it, % from deconvolved intensity). Masses come from quick 1 Da-bin deconvolutions (about ±0.5 Da); analyse a feature for its final mass.` : 'No features.';
-  $('featBody').innerHTML = L.map((f, i) => { const h = f.match; return `<tr data-f="${i}" class="${i === feat.sel ? 'sel' : ''}"><td><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${featColor(i)}"></span> ${i + 1}</td><td><b>${fmt(f.mass, 2)}</b></td><td>${f.n > 1 ? f.massSD.toFixed(2) : '–'}</td><td>${f.apexRT.toFixed(2)}</td><td>${f.win[0].toFixed(2)}–${f.win[1].toFixed(2)}</td><td>${f.n}</td><td>${Number.isFinite(f.pctX) ? f.pctX.toFixed(1) : f.pct.toFixed(1)}</td><td>${f.xic && Number.isFinite(f.snr) ? f.snr.toFixed(0) + ` (${f.nz})` : '– (' + (f.nz ?? 0) + ')'}</td><td>${exp ? (f.mass - exp.mass >= 0 ? '+' : '') + (f.mass - exp.mass).toFixed(2) : '–'}</td><td class="a">${h ? `<span class="tier ${h.tier[0]}">${h.tier}</span> ${esc(h.short || h.text)} (${h.err >= 0 ? '+' : ''}${h.err.toFixed(2)})` : (exp ? 'unassigned' : '–')}</td></tr>`; }).join('');
+  $('featInfo').textContent = L.length ? `${L.length} features. Circle area ∝ integrated extracted-ion chromatogram (XIC: the feature's charge states summed, local background subtracted); the solid line is the XIC half-height elution window. Charge states that overlap a stronger co-eluting feature are left out of the XIC; a feature with fewer than 3 clean charge states has no XIC (small circle, dashed line = RT range where deconvolution found it, % from deconvolved intensity). Confirmed (✓) features were re-deconvolved in their own window at the full settings and carry that mass; “nearby” counts other real peaks within 5 % of the mass in that window. Unchecked features carry the quick 1 Da-bin mass (about ±0.5 Da, blends close species).` : 'No features.';
+  $('featBody').innerHTML = L.map((f, i) => { const h = f.match; return `<tr data-f="${i}" class="${i === feat.sel ? 'sel' : ''}"><td><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${featColor(i)}"></span> ${i + 1}</td><td><b>${fmt(f.mass, 2)}</b></td><td>${f.n > 1 ? f.massSD.toFixed(2) : '–'}</td><td>${f.apexRT.toFixed(2)}</td><td>${f.win[0].toFixed(2)}–${f.win[1].toFixed(2)}</td><td>${f.checked ? (f.confirmed ? '✓' + (f.nearby ? ` (+${f.nearby} nearby)` : '') : '✗') : 'not checked'}</td><td>${Number.isFinite(f.pctX) ? f.pctX.toFixed(1) : f.pct.toFixed(1)}</td><td>${f.xic && Number.isFinite(f.snr) ? f.snr.toFixed(0) + ` (${f.nz})` : '– (' + (f.nz ?? 0) + ')'}</td><td>${exp ? (f.mass - exp.mass >= 0 ? '+' : '') + (f.mass - exp.mass).toFixed(2) : '–'}</td><td class="a">${h ? `<span class="tier ${h.tier[0]}">${h.tier}</span> ${esc(h.short || h.text)} (${h.err >= 0 ? '+' : ''}${h.err.toFixed(2)})` : (exp ? 'unassigned' : '–')}</td></tr>`; }).join('');
   $('featAnalyse').disabled = feat.sel < 0;
   // elution profiles (deconvolved intensity per segment), TIC behind on its own scale
   const ser = [{ x: rawState.rt, y: rawState.tic, c: 'mut', w: 0.8, ownScale: true }];

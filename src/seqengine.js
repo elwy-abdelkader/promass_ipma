@@ -151,8 +151,50 @@ function buildSpecies(seq, opt) {
       }
     }
   }
+  // Ragged terminal truncations (proteolysis): the expected product (or the cleaved product, with a
+  // protease) lacking 1…K residues from the N- or C-terminus, with the expected Met, disulfide and
+  // chromophore states, combined with every ncAA-site outcome. Truncations never reach the chromophore.
+  const K = Math.max(0, Math.min(60, opt.termTrunc | 0));
+  function termTrunc(assign) {
+    if (!K || assign.some(a => a.k === 'trunc')) return;
+    let ch = [];
+    for (let i = 0; i < seq.length; i++) {
+      const si = sites.indexOf(i);
+      if (si < 0) { ch.push({ c: seq[i], f: RESF[seq[i]], i, si: -1 }); continue; }
+      const a = assign[si], ab = (/\(([^)]*)\)\s*$/.exec(opt.ncaa[si].name || '') || [])[1] || 'ncAA';
+      if (a.k === 'mis') ch.push({ c: a.a, f: RESF[a.a], i, si, lab: `${a.a} at X${si + 1}`, sh: `${a.a}@X${si + 1}`, dev: 1, st: 'mis:' + a.a });
+      else if (a.k === 'deg') ch.push({ c: 'X', f: opt.ncaa[si].f ? fAdd(opt.ncaa[si].f, a.g.df) : null, i, si, lab: `${ab} at X${si + 1} ${a.g.lab}`, sh: `${ab}@X${si + 1} ${a.g.sh}`, dev: 1, st: 'degraded' });
+      else ch.push({ c: 'X', f: opt.ncaa[si].f || null, i, si, dev: 0, st: 'incorporated' });
+    }
+    let ntNative = true;
+    if (pr) { const str = ch.map(r => r.c).join(''), pos = str.indexOf(pr.site);
+      if (pos >= 0) { const cut = pos + pr.cut, A = ch.slice(0, cut), B = ch.slice(cut), tagA = /HHHHHH/.test(str.slice(0, cut)), tagB = /HHHHHH/.test(str.slice(cut)); const isB = tagA || !tagB; ch = isB ? B : A; ntNative = !isB; } }
+    if (ch.some(r => !r.f)) return;
+    const cp = chrom && chrom.pos >= 0 ? chrom.pos : -1, tri = cp >= 0 ? ch.findIndex(r => r.i === cp) : -1;
+    const cs = tri >= 0 ? (chrom.states.find(x => x.dev === 0) || null) : null;
+    const str0 = ch.map(r => r.c).join(''), metRule = ntNative && str0[0] === 'M' ? (opt.met === 'auto' ? (METAP_SMALL.has(str0[1]) ? 'removed' : 'kept') : opt.met === 'remove' ? 'removed' : opt.met === 'removeAc' ? 'removedAc' : 'kept') : null;
+    const mk = (part, side, k) => {
+      if (part.length < 20) return;
+      let f = { ...F_H2O }; for (const r of part) f = fAdd(f, r.f);
+      const str = part.map(r => r.c).join(''); let met = null;
+      if (side === 'C' && metRule) { met = metRule; if (met !== 'kept') f = fAdd(f, RESF.M, -1); if (met === 'removedAc') f = fAdd(f, { C: 2, H: 2, O: 1 }); }
+      let cys = 0; for (const c of str) if (c === 'C') cys++; const ss = opt.ss === 'oxidised' ? Math.floor(cys / 2) : 0; f = fAdd(f, { H: -2 * ss });
+      if (cs && cs.df) f = fAdd(f, cs.df); else if (cs && !cs.df) return;
+      const kept = part.filter(r => r.si >= 0), dev = 1 + kept.reduce((a, r) => a + r.dev, 0);
+      const rem = side === 'N' ? ch.slice(0, k) : ch.slice(ch.length - k), remS = rem.map(r => r.si >= 0 ? 'X' : r.c).join('');
+      const lo = rem[0].i + 1, hi = rem[rem.length - 1].i + 1;
+      const tl = `lacking residues ${lo}–${hi} (${side === 'N' ? 'N' : 'C'}-terminal ${remS.length > 14 ? remS.slice(0, 12) + '…' : remS})`;
+      const labs = [...kept.filter(r => r.lab).map(r => r.lab), tl]; if (met && met !== 'kept') labs.push(met === 'removed' ? '−Met' : '−Met +Ac'); if (ss) labs.push(ss + ' S–S'); if (cs) labs.push(cs.lab);
+      const shs = [...kept.filter(r => r.sh).map(r => r.sh), `Δ${lo}–${hi}`]; if (met && met !== 'kept') shs.push(met === 'removed' ? '−Met' : '−Met +Ac'); if (cs && cs.sh) shs.push(cs.sh);
+      const ncs = kept.length ? (kept.find(r => r.st.startsWith('mis')) || kept.find(r => r.st === 'degraded') || kept[0]).st : null;
+      out.push({ ncaaState: ncs, siteRemoved: sites.length > 0 && !kept.length, cleave: pr ? 'cleaved' : null, met, ss, chrom: cs ? cs.state : null, term: side, termLen: k, formula: f, mono: fMono(f), mass: fAvg(f), label: labs.join(', '), short: shs.join(' '), prior: dev, len: part.length, seq: str });
+    };
+    const maxN = tri >= 0 ? Math.min(K, tri - 1) : K, maxC = tri >= 0 ? Math.min(K, ch.length - (tri + 3) - 1) : K;
+    for (let k = 1; k <= maxN; k++) mk(ch.slice(k), 'N', k);
+    for (let k = 1; k <= maxC; k++) mk(ch.slice(0, ch.length - k), 'C', k);
+  }
   (function rec(k, acc) {
-    if (k === sites.length) { emit(acc); return; }
+    if (k === sites.length) { emit(acc); termTrunc(acc); return; }
     for (const s of stateList[k]) { acc.push(s); if (s.k === 'trunc') { emit(acc.concat(stateList.slice(k + 1).map(() => ({ k: 'ncaa' })))); acc.pop(); continue; } rec(k + 1, acc); acc.pop(); }
   })(0, []);
   // de-duplicate identical masses+labels, sort: prior, then mass
