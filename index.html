@@ -2674,9 +2674,13 @@ function ncaaMatch(q, v, n) {
   if (Number.isFinite(num)) { const m = +v, tol = q.includes('.') ? Math.max(0.05, 0.5 * 10 ** -(q.split('.')[1].length - 1)) : 1; return Math.abs(m - num) <= tol || Math.abs(m - 18.0153 - num) <= tol; }
   const name = n.toLowerCase(); return q.split(/\s+/).every(w => name.includes(w));
 }
+// the current choice stays selected while searching; if it does not match it is kept as a hidden
+// option, so the closed list still shows it but the dropdown lists only the matches
 function ncaaOptions(list, q, cur) {
-  const hit = list.filter(([v, n]) => ncaaMatch(q, v, n) || `${v}|${n}` === cur);
-  return { html: `<option value="">${q ? `— ${hit.filter(([v, n]) => `${v}|${n}` !== cur || ncaaMatch(q, v, n)).length} match${hit.length === 1 ? '' : 'es'} —` : '— choose ncAA —'}</option>` + hit.map(([v, n]) => `<option value="${esc(v)}|${esc(n)}">${esc(n)} (${(+v).toFixed(2)}; residue ${(+v - 18.0153).toFixed(2)})</option>`).join(''), n: hit.length };
+  const hit = list.filter(([v, n]) => ncaaMatch(q, v, n)), curIn = !cur || hit.some(([v, n]) => `${v}|${n}` === cur);
+  const opt = ([v, n], hide) => `<option value="${esc(v)}|${esc(n)}"${hide ? ' hidden' : ''}>${esc(n)} (${(+v).toFixed(2)}; residue ${(+v - 18.0153).toFixed(2)})</option>`;
+  const extra = curIn ? '' : opt(list.find(([v, n]) => `${v}|${n}` === cur) || cur.split('|').reduce((a, x, i) => i ? [a[0], (a[1] ? a[1] + '|' : '') + x] : [x, ''], ['', '']), true);
+  return { html: `<option value="">${q.trim() ? `— ${hit.length} match${hit.length === 1 ? '' : 'es'} —` : '— choose ncAA —'}</option>` + extra + hit.map(x => opt(x, false)).join(''), n: hit.length };
 }
 function renderSites(seq) {
   const pos = []; for (let i = 0; i < seq.length; i++) if (seq[i] === 'X') pos.push(i + 1);
