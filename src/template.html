@@ -316,6 +316,18 @@ tbody tr{cursor:pointer}
     <p class="hint">Each candidate's own isotope pattern is fitted to the resolved charge states; the error is the fitted minus theoretical monoisotopic mass. σ combines the instrument accuracy (half the mono tolerance) with the fit's standard error. Excluded = more than 3σ. Formulas within about 1 ppm of each other cannot be separated this way, and the envelope shape distinguishes formulas only when they differ by heavy atoms (Br, Se, metals) or isotope labels.</p>
   </section>
 
+  <section class="panel" id="isoPanel" hidden>
+    <div class="ph"><h2>Isotopic distribution</h2><div class="tools"><button class="btn" id="isoSvg">SVG</button><button class="btn" id="isoCsv">CSV</button></div></div>
+    <div class="rtrow">
+      <label>Species<select id="isoSrc"></select></label>
+      <label>Charge<select id="isoZ"></select></label>
+      <label>Resolution<select id="isoRes"><option value="auto">From data</option><option value="15000">15,000</option><option value="30000">30,000</option><option value="60000">60,000</option><option value="120000">120,000</option><option value="240000">240,000</option></select></label>
+      <label>Position<select id="isoAlign"><option value="theory">Theoretical m/z</option><option value="fit">Aligned to data</option></select></label>
+    </div>
+    <svg class="plot" id="isoPlot" style="height:260px" aria-label="Theoretical isotopic distribution over the measured spectrum"></svg>
+    <p class="hint" id="isoInfo"></p>
+  </section>
+
   <section class="panel" id="zPanel" hidden>
     <div class="ph"><h2 id="zTitle">Charge-state masses</h2><div class="tools"><button class="btn" id="zCsv">CSV</button></div></div>
     <p class="hint" id="zInfo"></p>
@@ -369,7 +381,7 @@ tbody tr{cursor:pointer}
 </footer>
 
 <script>
-const APP_VERSION = 'v1.7.2', APP_DATE = '2026-12-13', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
+const APP_VERSION = 'v1.8.0', APP_DATE = '2026-12-13', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
 document.getElementById('appVer').textContent = `Version ${APP_VERSION} (${APP_DATE})`;
 </script>
 <script id="coreScript">
@@ -991,7 +1003,10 @@ function ncaaMatch(q, v, n) {
 // the current choice stays selected while searching; if it does not match it is kept as a hidden
 // option, so the closed list still shows it but the dropdown lists only the matches
 function ncaaOptions(list, q, cur) {
-  const hit = list.filter(([v, n]) => ncaaMatch(q, v, n)), curIn = !cur || hit.some(([v, n]) => `${v}|${n}` === cur);
+  // rank: whole abbreviation or name equals the query, then a word starting with it, then any substring
+  const ql = q.trim().toLowerCase(), rank = n => { if (!ql || /^[+-]?[\d.]+$/.test(ql)) return 0; const toks = n.toLowerCase().split(/[\s()\/,;]+/).filter(Boolean);
+    return toks.includes(ql) || n.toLowerCase() === ql ? 0 : toks.some(t => t.startsWith(ql)) ? 1 : 2; };
+  const hit = list.filter(([v, n]) => ncaaMatch(q, v, n)).map((x, i) => [x, rank(x[1]), i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(x => x[0]), curIn = !cur || hit.some(([v, n]) => `${v}|${n}` === cur);
   const opt = ([v, n], hide) => `<option value="${esc(v)}|${esc(n)}"${hide ? ' hidden' : ''}>${esc(n)} (${(+v).toFixed(2)}; residue ${(+v - 18.0153).toFixed(2)})</option>`;
   const extra = curIn ? '' : opt(list.find(([v, n]) => `${v}|${n}` === cur) || cur.split('|').reduce((a, x, i) => i ? [a[0], (a[1] ? a[1] + '|' : '') + x] : [x, ''], ['', '']), true);
   return { html: `<option value="">${q.trim() ? `— ${hit.length} match${hit.length === 1 ? '' : 'es'} —` : '— choose ncAA —'}</option>` + extra + hit.map(x => opt(x, false)).join(''), n: hit.length };
@@ -1198,7 +1213,7 @@ function pick() {
   const out = analysePeaks(st.res, st.pre, st.params, st.raw, readUI());
   st.peaks = out.peaks; st.monoNote = out.note;
   st.sel = st.peaks.length ? st.peaks.reduce((bi, q, i, a) => q.height > a[bi].height ? i : bi, 0) : -1;
-  renderTable(); renderKpis(); renderZ(); renderEnv(); renderComp(); renderCmp(); renderSpecies(); renderLadders();
+  renderTable(); renderKpis(); renderZ(); renderEnv(); renderComp(); renderCmp(); renderSpecies(); renderLadders(); renderIso();
 }
 function renderLadders() {
   const L = st.ladder; $('ladPanel').hidden = !st.res;
@@ -1311,6 +1326,61 @@ function modHTML(md, qi) {
   if (notes.length) out += notes.map(n => `<div class="nt">${n}</div>`).join('');
   return out;
 }
+// ---- isotopic distribution: theoretical pattern of a species at one charge state, over the raw data ----
+const isoP = new Plot($('isoPlot'), { id: 'iso', empty: 'Select a peak', journal: isJournal });
+const iso = { last: null };
+function isoSources() {
+  const out = [], q = st.peaks[st.sel], m = q && q.mod && q.mod.seq ? ((q.mod.monoMatches && q.mod.monoMatches[0]) || q.mod.matches[0]) : null;
+  if (q) out.push({ key: 'peak', label: m ? `Selected peak ${st.sel + 1}: ${hShort(m)}` : `Selected peak ${st.sel + 1} (${fmt(q.avg, 2)} Da, averagine)`, f: m && m.f ? m.f : averagine(q.avg), mass: m ? m.sp.mass : q.avg, src: m && m.f ? 'formula' : 'averagine' });
+  seqState.species.slice(0, 40).forEach((sp, i) => { if (sp.formula) out.push({ key: 'sp' + i, label: `#${i + 1} ${sp.main ? 'expected product' : sp.label}`, f: sp.formula, mass: sp.mass, src: 'formula' }); });
+  return out;
+}
+function renderIso() {
+  const raw = st.raw; if (!raw || !st.res) { $('isoPanel').hidden = true; return; }
+  const srcs = isoSources(); if (!srcs.length) { $('isoPanel').hidden = true; return; }
+  $('isoPanel').hidden = false;
+  const prevS = $('isoSrc').value; $('isoSrc').innerHTML = srcs.map(o => `<option value="${o.key}">${esc(o.label)}</option>`).join('');
+  $('isoSrc').value = srcs.some(o => o.key === prevS) ? prevS : srcs[0].key;
+  const S = srcs.find(o => o.key === $('isoSrc').value);
+  const pat0 = isotopePattern(S.f), pmax = Math.max(...pat0.map(p => p.p)), pat = pat0.filter(p => p.p >= 1e-3 * pmax);
+  const mono = fMono(S.f), avg = fAvg(S.f), top = pat.reduce((a, p) => p.p > a.p ? p : a, pat[0]);
+  // charge list: states whose m/z lies in the data; default = most intense charge of the selected peak
+  const lo = raw.mz[0], hi = raw.mz[raw.mz.length - 1], zs = [];
+  for (let z = 1; z <= 120; z++) { const c = (avg + z * PROTON) / z; if (c > lo + 1 && c < hi - 1) zs.push(z); }
+  const q = st.peaks[st.sel], zPref = q && q.charges && q.charges.length ? q.charges.reduce((a, c) => c.v > a.v ? c : a, q.charges[0]).z : zs[Math.floor(zs.length / 2)];
+  const prevZ = +$('isoZ').value; $('isoZ').innerHTML = zs.map(z => `<option value="${z}">${z}+ (m/z ${((avg + z * PROTON) / z).toFixed(2)})</option>`).join('');
+  const z = zs.includes(prevZ) && iso.lastSrc === S.key ? prevZ : (zs.includes(zPref) ? zPref : zs[0]); $('isoZ').value = z; iso.lastSrc = S.key;
+  if (!z) { isoP.set(null); $('isoInfo').textContent = 'No charge state of this species lies in the measured m/z range.'; return; }
+  // resolution and theoretical profile
+  const R = $('isoRes').value === 'auto' ? rawResolution(raw) : null, an = readUI().monoAn || 'orbitrap';
+  // "From data": the peak width that best reproduces the data in this window (the spectrum-wide
+  // estimate from the tallest peak can come from an unrelated narrow ion); otherwise m/z ÷ R
+  const cTop = (top.m + z * PROTON) / z, spc = 1.00336 / z, fwG = R ? fwhmAt(cTop, R, an) : cTop / +$('isoRes').value;
+  const mzs = pat.map(p => (p.m + z * PROTON) / z), padW = Math.max(fwG, 3 * spc), x0 = mzs[0] - 4 * padW, x1 = mzs[mzs.length - 1] + 4 * padW;
+  const i0 = lbF(raw.mz, x0), i1 = lbF(raw.mz, x1), X = raw.mz.slice(i0, i1), Yo = Float64Array.from(raw.y.slice(i0, i1));
+  if (X.length < 5) { isoP.set(null); $('isoInfo').textContent = 'Too few data points in this window.'; return; }
+  const profW = (sh, fw) => { const sg = fw / 2.3548; return Float64Array.from(X, x => { let t = 0; for (let k = 0; k < pat.length; k++) { const d = (x - mzs[k] - sh) / sg; if (d > -6 && d < 6) t += pat[k].p * Math.exp(-0.5 * d * d); } return t; }); };
+  // agreement is scored only where the pattern lies (first to last isotope ± 2 widths), so baseline noise elsewhere does not dilute it
+  const mL = mzs[0] - 2 * Math.max(fwG, spc), mR = mzs[mzs.length - 1] + 2 * Math.max(fwG, spc), cL = lbF(X, mL), cR = lbF(X, mR);
+  const cosOf = T => { let a = 0, b = 0, c = 0; for (let i = cL; i < cR; i++) { a += T[i] * Yo[i]; b += T[i] * T[i]; c += Yo[i] * Yo[i]; } return a / Math.sqrt(b * c || 1); };
+  const bestShift = fw => { let sh = 0, bc = cosOf(profW(0, fw)); for (let k = -40; k <= 40; k++) { const s2 = k * Math.max(fw, spc) / 10, c = cosOf(profW(s2, fw)); if (c > bc) { bc = c; sh = s2; } } return [sh, bc]; };
+  let fw = fwG, fitted = false;
+  if (R) { let bc = -1; for (let j = -6; j <= 14; j++) { const f = Math.max(spc * 0.15, spc * 0.25 * 2 ** (j / 3)), c = bestShift(f)[1]; if (c > bc) { bc = c; fw = f; } } fitted = true; }
+  let shift = 0, best = cosOf(profW(0, fw)), cos0 = best;
+  if ($('isoAlign').value === 'fit') [shift, best] = bestShift(fw);
+  const prof = sh => profW(sh, fw);
+  const T = prof(shift), ymx = Math.max(...Yo) || 1;
+  let a = 0, b = 0; for (let i = 0; i < X.length; i++) { a += T[i] * Yo[i]; b += T[i] * T[i]; } const k = a / (b || 1);
+  const sticks = { x: [], y: [] }; pat.forEach((p, j) => { const xx = mzs[j] + shift, yy = p.p * k / ymx * 100; sticks.x.push(xx, xx, xx); sticks.y.push(0, yy, 0); });
+  isoP.set({ series: [{ x: X, y: Float64Array.from(Yo, v => v / ymx * 100), c: 'ink', w: 1 }, { x: X, y: Float64Array.from(T, v => v * k / ymx * 100), c: 'acc', w: 1.4, op: 0.9, noScale: true }, { x: Float64Array.from(sticks.x), y: Float64Array.from(sticks.y), c: 'warn', w: 1, op: 0.8, noScale: true }],
+    marks: [], xmin: X[0], xmax: X[X.length - 1], xlabel: 'm/z', jx: 'm/z', ylabel: 'Relative intensity (%)', xname: 'm/z', xdec: 4 });
+  const resolved = fw < 0.6 / z, shPpm = shift / cTop * 1e6;
+  iso.last = { S, z, pat, mzs, shift, fw };
+  $('isoInfo').innerHTML = `${esc(S.label)}${S.src === 'averagine' ? ' (no formula: averagine model of the same average mass)' : ''}, <b>${z}+</b>. Neutral masses: monoisotopic <b>${fmt(mono, 4)}</b>, most abundant <b>${fmt(top.m, 4)}</b>, average <b>${fmt(avg, 2)}</b> Da. Peak width ${fw.toFixed(4)} m/z (${fitted ? 'fitted to the data in this window' : 'set from R'}; isotope spacing ${(1.00336 / z).toFixed(4)} m/z, ${resolved ? 'isotopes resolved' : '<b>isotopes not resolved</b>, so only the envelope shape can be compared'}). Agreement with the data: cosine ${(($('isoAlign').value === 'fit') ? best : cos0).toFixed(3)}${$('isoAlign').value === 'fit' ? `, best shift ${shift >= 0 ? '+' : ''}${shift.toFixed(4)} m/z (${shPpm >= 0 ? '+' : ''}${shPpm.toFixed(1)} ppm)` : ''}. Black: data; green: theoretical profile at this width; orange sticks: isotopic peaks.`;
+}
+for (const id of ['isoSrc', 'isoZ', 'isoRes', 'isoAlign']) $(id).addEventListener('change', renderIso);
+$('isoCsv').addEventListener('click', () => { const L = iso.last; if (!L) return; const rows = [['isotope', 'neutral_mass_Da', 'mz_at_z' + L.z, 'relative_abundance_pct']]; const mx = Math.max(...L.pat.map(p => p.p)); L.pat.forEach((p, j) => rows.push([p.k, p.m.toFixed(5), L.mzs[j].toFixed(5), (p.p / mx * 100).toFixed(3)])); save((st.name || 'spectrum').replace(/\.[^.]+$/, '') + `_isotopes_z${L.z}.csv`, rows.map(r => r.join(',')).join('\n')); });
+$('isoSvg').addEventListener('click', () => { if (!iso.last) return; const svg = isoP.exportSVG(1000, 420); save((st.name || 'spectrum').replace(/\.[^.]+$/, '') + `_isotopes_z${iso.last.z}.svg`, svg, svg); });
 function modText(md) {
   const fmtH = (h, mono) => `${h.text} (${h.err >= 0 ? '+' : ''}${mono ? h.err.toFixed(4) + ' Da, ' + (h.ppm >= 0 ? '+' : '') + h.ppm.toFixed(1) + ' ppm' : h.err.toFixed(2)})`;
   if (md.seq) {
@@ -1334,7 +1404,7 @@ $('modCats').addEventListener('change', reassign);
 for (const id of ['monoOn', 'monoAn']) $(id).addEventListener('change', () => { if (st.res) { pick(); drawMass(true); drawMz(true); setStatus(st.monoNote || 'Monoisotopic mode off.'); } });
 for (const id of ['figStyle', 'figLabel', 'showFit', 'showRes']) $(id).addEventListener('change', () => { drawMz(true); drawMass(true); });
 $('cmpMode').addEventListener('change', () => drawMass(true));
-function selectPeak(i) { st.sel = i; renderTable(); drawMass(true); drawMz(true); renderKpis(); renderZ(); renderEnv(); }
+function selectPeak(i) { st.sel = i; renderTable(); drawMass(true); drawMz(true); renderKpis(); renderZ(); renderEnv(); renderIso(); }
 const sdTxt = q => q.zm && q.zm.n ? (q.zm.n > 1 ? fmt(q.zm.sd, 2) : '–') + ` (${q.zm.n})` : '–';
 const monoTxt = q => Number.isFinite(q.mono) ? fmt(q.mono, 4) + (q.monoFit.n > 1 ? ' ± ' + q.monoFit.sd.toFixed(4) : '') + ` (${q.monoFit.n})` : (q.monoFit ? q.monoFit.reason : '–');
 function renderTable() {
