@@ -30,6 +30,10 @@ Everything runs client-side; data never leave the browser.
 
 Assignments from intact mass are hypotheses: isobaric alternatives cannot be distinguished and should be confirmed by MS/MS or orthogonal data.
 
+## Reference spectrum
+
+`reference/` holds a simulated spectrum whose composition is declared rather than measured, so a pipeline can be told it is wrong rather than merely different: full-length protein with the ncAA, termination at the amber codon, two near-cognate misincorporations, a reacted ncAA side chain, a ragged truncation, a sodium adduct and a gluconoylated form, with the expected metrics and pass criteria in `ground_truth.json` and a generator that rebuilds the file byte for byte. It reports both the composition it was built from and the fraction of each species that the acquired m/z range actually contains, since a light truncation product loses far more of its charge envelope than a large one.
+
 ## Licence
 Apache License 2.0 (see `LICENSE`).
 

@@ -1,0 +1,133 @@
+{
+  "standard": "ProMass IPMA genetic code expansion reference v1",
+  "generated_by": "reference/make_reference.js in this repository; deterministic, fixed seed, no other random component",
+  "construct": {
+    "sequence": "MKSSHHHHHHGSGSAELKQLADRVNELTGRVDALEKXAGELKSLAERVNTLEGKVDALTQRANELASKVGELKQAADRLNELTWKVDGLENKAASEYMRQLEDKVEELLSKQ",
+    "length": 112,
+    "ncaa_site": 37,
+    "ncaa": "AzidoPhe (AzF)",
+    "affinity_tags": [
+      {
+        "tag": "His6",
+        "residues": [
+          5,
+          10
+        ]
+      }
+    ],
+    "note": "The affinity tag precedes the ncAA codon, so a chain terminated at the codon still binds IMAC. Suppression efficiency is therefore measurable on this reference, which is not true of a construct tagged only at the C-terminus."
+  },
+  "acquisition_simulated": {
+    "mzMin": 600,
+    "mzMax": 2200,
+    "step": 0.02,
+    "resolution": 7500,
+    "zCentreMz": 1100,
+    "zsd": 4,
+    "noise": 0.004
+  },
+  "isotopes": "Simulated from an averagine isotope distribution and not resolved at this resolving power, so the average masses below are the quantity to recover.",
+  "species": [
+    {
+      "species": "full-length",
+      "what": "full-length with the ncAA",
+      "average_mass_Da": 12554.889,
+      "monoisotopic_mass_Da": 12547.4407,
+      "ncaa_state": "incorporated",
+      "abundance_pct": 58,
+      "in_window_fraction": 0.9226,
+      "observable_abundance_pct": 63.62
+    },
+    {
+      "species": "truncated at X1 (residues 1–36)",
+      "what": "terminated at the ncAA codon",
+      "average_mass_Da": 4013.384,
+      "monoisotopic_mass_Da": 4010.9994,
+      "ncaa_state": "truncated",
+      "abundance_pct": 18,
+      "in_window_fraction": 0.5956,
+      "observable_abundance_pct": 10.04
+    },
+    {
+      "species": "Q at X1",
+      "what": "Gln misincorporated at the ncAA codon",
+      "average_mass_Da": 12494.832,
+      "monoisotopic_mass_Da": 12487.4294,
+      "ncaa_state": "mis:Q",
+      "abundance_pct": 9,
+      "in_window_fraction": 0.9212,
+      "observable_abundance_pct": 9.86
+    },
+    {
+      "species": "F at X1",
+      "what": "Phe misincorporated at the ncAA codon",
+      "average_mass_Da": 12513.877,
+      "monoisotopic_mass_Da": 12506.4393,
+      "ncaa_state": "mis:F",
+      "abundance_pct": 4,
+      "in_window_fraction": 0.9216,
+      "observable_abundance_pct": 4.38
+    },
+    {
+      "species": "AzF at X1 azide reduced to amine",
+      "what": "ncAA with its azide reduced to an amine",
+      "average_mass_Da": 12528.892,
+      "monoisotopic_mass_Da": 12521.4502,
+      "ncaa_state": "degraded",
+      "abundance_pct": 3,
+      "in_window_fraction": 0.922,
+      "observable_abundance_pct": 3.29
+    },
+    {
+      "species": "lacking residue 112 (C-terminal Q)",
+      "what": "full-length with the ncAA, lacking the C-terminal residue",
+      "average_mass_Da": 12426.76,
+      "monoisotopic_mass_Da": 12419.3821,
+      "ncaa_state": "incorporated",
+      "abundance_pct": 1,
+      "in_window_fraction": 0.9197,
+      "observable_abundance_pct": 1.09
+    },
+    {
+      "species": "full-length + Na adduct (+Na −H)",
+      "what": "full-length with the ncAA, sodium adduct",
+      "average_mass_Da": 12576.871,
+      "monoisotopic_mass_Da": null,
+      "ncaa_state": "incorporated",
+      "abundance_pct": 4,
+      "in_window_fraction": 0.9241,
+      "observable_abundance_pct": 4.39
+    },
+    {
+      "species": "full-length + Gluconoylation (His-tag, E. coli)",
+      "what": "full-length with the ncAA, gluconoylated on the His tag",
+      "average_mass_Da": 12733.03,
+      "monoisotopic_mass_Da": null,
+      "ncaa_state": "incorporated",
+      "abundance_pct": 3,
+      "in_window_fraction": 0.9323,
+      "observable_abundance_pct": 3.33
+    }
+  ],
+  "minimum_separation_Da": 15.015,
+  "expected_metrics": {
+    "suppression_efficiency_pct": 82,
+    "incorporation_fidelity_pct": 84.15,
+    "intact_ncaa_yield_pct": 66,
+    "side_chain_integrity_pct": 95.65
+  },
+  "expected_metrics_from_observable_abundances": {
+    "suppression_efficiency_pct": 89.96,
+    "incorporation_fidelity_pct": 84.17,
+    "intact_ncaa_yield_pct": 72.43,
+    "side_chain_integrity_pct": 95.66
+  },
+  "abundance_note": "abundance_pct is the composition the file was built from. observable_abundance_pct is what the acquired m/z range actually contains, after the part of each charge envelope that falls outside the window is lost. A pipeline is scored against the observable column, because nothing can recover signal that was never acquired. The gap between the two columns, largest for the lightest species, is the same systematic under-counting of small truncation products that affects real measurements.",
+  "pass_criteria": {
+    "mass_Da": "every species recovered within ±0.3 Da of the average mass above",
+    "abundance_pct": "every observable_abundance_pct within ±2 percentage points absolute",
+    "metrics_pct": "each of the four metrics within ±3 percentage points of expected_metrics_from_observable_abundances",
+    "assignment": "every species assigned to the correct identity, at confident or tentative tier, with no species of a different identity assigned confidently",
+    "unassigned": "unassigned peak area below 5%"
+  }
+}

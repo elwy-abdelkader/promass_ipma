@@ -54,7 +54,8 @@ function ncaaDegradations(name) {
     { lab: 'protodeboronated (Ar–B(OH)₂ → Ar–H)', sh: 'protodeboron.', df: { B: -1, O: -2, H: -1 } },
     { lab: 'oxidatively deboronated (Ar–B(OH)₂ → Ar–OH)', sh: 'ox. deboron.', df: { B: -1, O: -1, H: -1 } },
     { lab: 'boronic acid dehydrated (−H₂O)', sh: 'B −H₂O', df: { H: -2, O: -1 } });
-  if (/N=\[N\+\]=\[N-\]|\[N-\]=\[N\+\]=N/.test(smi)) out.push({ lab: 'azide reduced to amine', sh: 'N₃→NH₂', df: { N: -2, H: 2 } });
+  // azide, written either way round and with or without brackets on the terminal nitrogen
+  if (/N\]?=\[N\+\]=\[?N/.test(smi)) out.push({ lab: 'azide reduced to amine', sh: 'N₃→NH₂', df: { N: -2, H: 2 } });
   if (/\[N\+\]\(=O\)\[O-\]/.test(smi)) out.push({ lab: 'nitro reduced to amine', sh: 'NO₂→NH₂', df: { O: -2, H: 2 } });
   if (/I(?![a-z])/.test(smi.replace(/\[[^\]]*\]/g, ''))) out.push({ lab: 'deiodinated', sh: '−I', df: { I: -1, H: 1 } });
   if (/Br/.test(smi)) out.push({ lab: 'debrominated', sh: '−Br', df: { Br: -1, H: 1 } });

@@ -27,7 +27,7 @@ const SMILES_DB = {
   "5-AzaTrp (5AW)":         "O=C(O)[C@H](CC1=CNC2=CC=NC=C12)N",
   "6-AzaTrp (6AW)":         "O=C(O)[C@H](CC1=CNC2=CN=CC=C12)N",
   "7-AzaTrp (7AW)":         "O=C(O)[C@H](CC1=CNC2=NC=CC=C12)N",
-  "AzidoPhe (AzF)":        "N[C@@H](Cc1ccc([N-]=[N+]=[N])cc1)C(=O)O",
+  "AzidoPhe (AzF)":        "N[C@@H](Cc1ccc(N=[N+]=[N-])cc1)C(=O)O",
   "BiPyridylAla (BPyA)":   "N[C@H](C(O)=O)Cc1cc(c2ccccn2)ncc1",
   "BocLys (BocK)":         "CC(C)(C)OC(=O)NCCCC[C@@H](N)C(=O)O",
   "BoronoPhe (BoF)":       "N[C@@H](Cc1ccc(B(O)O)cc1)C(=O)O",
