@@ -77,7 +77,7 @@ label.chk input{width:18px;height:18px;accent-color:var(--acc)}
 .cats{display:flex;flex-wrap:wrap;gap:2px 14px}
 .cats label.chk{font-size:13px}
 .site{border:1px solid var(--line);border-radius:8px;padding:8px;display:grid;gap:6px;margin-bottom:6px}
-.site canvas{width:100%;max-width:260px;height:150px;background:transparent}
+.site canvas{display:block;max-width:100%;height:auto;background:transparent}
 .bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden}
 .bar>i{display:block;height:100%;width:0;background:var(--acc)}
 </style>
@@ -361,7 +361,7 @@ tbody tr{cursor:pointer}
 </footer>
 
 <script>
-const APP_VERSION = 'v1.7.0', APP_DATE = '2026-12-13', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
+const APP_VERSION = 'v1.7.1', APP_DATE = '2026-12-13', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
 document.getElementById('appVer').textContent = `Version ${APP_VERSION} (${APP_DATE})`;
 </script>
 <script id="coreScript">
@@ -1002,8 +1002,11 @@ function drawSmiles(k) {
   if (!smi || typeof SmilesDrawer === 'undefined') { cv.hidden = true; return; }
   try {
     const dark = document.documentElement.dataset.theme === 'dark' || (!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches);
-    const d = new SmilesDrawer.Drawer({ width: 520, height: 300 });
-    SmilesDrawer.parse(smi, tree => { cv.hidden = false; d.draw(tree, cv, dark ? 'dark' : 'light', false); }, () => { cv.hidden = true; });
+    // size from the panel's width with a fixed aspect ratio, so the drawing is never stretched
+    const box = cv.parentElement, cs = getComputedStyle(box), inner = box.clientWidth - parseFloat(cs.paddingLeft || 0) - parseFloat(cs.paddingRight || 0);
+    const w = Math.max(160, Math.min(340, Math.floor(inner || 300))), h = Math.round(w * 0.62);
+    const d = new SmilesDrawer.Drawer({ width: w, height: h, compactDrawing: false });
+    SmilesDrawer.parse(smi, tree => { cv.hidden = false; d.draw(tree, cv, dark ? 'dark' : 'light', false); cv.style.width = w + 'px'; cv.style.height = 'auto'; }, () => { cv.hidden = true; });
   } catch { cv.hidden = true; }
 }
 function updateSeq() {
