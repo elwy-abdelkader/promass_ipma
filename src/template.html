@@ -288,14 +288,14 @@ tbody tr{cursor:pointer}
     <div class="scroll"><table><thead><tr><th>#</th><th>Mass (Da)</th><th>± SD across RT</th><th>RT apex (min)</th><th>Elution window (min)</th><th>Confirmed</th><th>% of total (XIC)</th><th>S/N (n z)</th><th>Δ expected (Da)</th><th class="l">Assignment</th></tr></thead><tbody id="featBody"></tbody></table></div>
   </section>
 
-  <section class="panel">
+  <section class="panel" id="specPanel">
     <div class="ph"><h2>Spectrum (m/z)</h2>
       <div class="tools" data-plot="mz"><button class="btn" data-a="in">＋</button><button class="btn" data-a="out">－</button><button class="btn" data-a="reset">Reset</button><button class="btn" data-a="y2">Y×2</button><button class="btn" data-a="y5">Y÷2</button><button class="btn" data-a="svg">SVG</button><button class="btn" data-a="png">PNG</button><button class="btn" data-a="csv">CSV</button></div></div>
     <svg class="plot" id="mzPlot" aria-label="m/z spectrum"></svg>
     <p class="hint">Drag to zoom · Shift-drag to pan · wheel to zoom · double-click to reset. The filled trace is the data, green is the model fit, orange (optional, section 4) is the residual: data above the fit. Dashed ticks mark the selected peak's charge states. <span id="resInfo"></span></p>
   </section>
 
-  <section class="panel">
+  <section class="panel" id="massPanel">
     <div class="ph"><h2>Zero-charge mass spectrum</h2>
       <div class="tools" data-plot="mass"><button class="btn" data-a="pin" title="Keep this spectrum as the comparison reference">Pin as reference</button><button class="btn" data-a="unpin" hidden>Clear reference</button><button class="btn" data-a="in">＋</button><button class="btn" data-a="out">－</button><button class="btn" data-a="reset">Reset</button><button class="btn" data-a="y2">Y×2</button><button class="btn" data-a="y5">Y÷2</button><button class="btn" data-a="svg">SVG</button><button class="btn" data-a="png">PNG</button><button class="btn" data-a="csv">CSV</button></div></div>
     <svg class="plot" id="massPlot" aria-label="Deconvolved mass spectrum"></svg>
@@ -320,7 +320,7 @@ tbody tr{cursor:pointer}
     <div class="scroll"><table><thead><tr><th>#</th><th>Species</th><th>Observed</th><th>Average mass (Da)</th><th>Monoisotopic (Da)</th><th>Δ vs expected (Da)</th><th>Length (aa)</th></tr></thead><tbody id="spBody"></tbody></table></div>
   </section>
 
-  <section class="panel">
+  <section class="panel" id="pkPanel">
     <div class="ph"><h2>Peaks</h2>
       <div class="tools"><button class="btn" id="pkCsv">CSV</button><button class="btn" id="pkCopy">Copy table</button></div></div>
     <div class="scroll"><table><thead><tr><th>#</th><th>Average mass (Da)</th><th>± SD (n z)</th><th>Mono (Da) ± SD</th><th>Apex (Da)</th><th>Δ theo (Da)</th><th>Δ (ppm)</th><th>Height %</th><th>Area %</th><th>FWHM (Da)</th><th>Charges</th><th>Δ expected (Da)</th><th title="Hover a cell for the full wording; CSV and report keep it">Assignment</th><th>Note</th></tr></thead><tbody id="pkBody"><tr><td colspan="14" style="text-align:left;color:var(--mut)">No results yet.</td></tr></tbody></table></div>
@@ -402,7 +402,7 @@ tbody tr{cursor:pointer}
     <div class="scroll"><table><thead><tr><th>File</th><th>RT (min)</th><th>Scans</th><th>Main mass (Da)</th><th>± SD</th><th>Mono (Da)</th><th>Δ expected</th><th>Top assignment</th><th>Composition</th><th>R²</th><th>Peaks</th></tr></thead><tbody id="batchBody"></tbody></table></div>
   </section>
 
-  <section class="panel">
+  <section class="panel" id="mapPanel">
     <div class="ph"><h2>Charge × mass map</h2>
       <div class="tools" data-plot="map"><button class="btn" data-a="svg">SVG</button><button class="btn" data-a="png">PNG</button><button class="btn" data-a="csv">CSV</button></div></div>
     <svg class="plot" id="mapPlot" style="height:260px;cursor:default" aria-label="Charge by mass intensity map"></svg>
@@ -412,12 +412,12 @@ tbody tr{cursor:pointer}
 </div>
 </main>
 <footer class="site">
-  <div><b>ProMass + IPMA</b> · <span id="appVer"></span> · Developed by <b>Elwy Abdelkader</b>, Research School of Chemistry, Australian National University.</div>
+  <div><b>ProMass + IPMA</b> · <span id="appVer"></span> · <a href="docs/guide.html">User guide</a> · Developed by <b>Elwy Abdelkader</b>, Research School of Chemistry, Australian National University.</div>
   <div>Sequence masses and ncAA data from <a href="https://github.com/elwy-abdelkader/ProMass2" target="_blank" rel="noopener">ProMass2</a>. Thermo .raw decoding is a JavaScript port of <a href="https://github.com/Sigilweaver/OpenTFRaw" target="_blank" rel="noopener">OpenTFRaw</a> (Apache-2.0); mzML/mzXML reading includes an implementation of the <a href="https://github.com/ms-numpress/ms-numpress" target="_blank" rel="noopener">MS-Numpress</a> decoders. Source and licence: <a href="https://github.com/elwy-abdelkader/promass_ipma" target="_blank" rel="noopener">github.com/elwy-abdelkader/promass_ipma</a>. Runs entirely in your browser; no data are uploaded.</div>
 </footer>
 
 <script>
-const APP_VERSION = 'v1.14.0', APP_DATE = '2026-12-14', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
+const APP_VERSION = 'v1.15.0', APP_DATE = '2026-12-15', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
 document.getElementById('appVer').textContent = `Version ${APP_VERSION} (${APP_DATE})`;
 </script>
 <script id="coreScript">
@@ -1529,7 +1529,7 @@ function renderTable() {
   const theo = +$('theo').value;
   tb.innerHTML = st.peaks.map((q, i) => {
     const dd = theo > 0 ? q.avg - theo : NaN;
-    return `<tr data-i="${i}" class="${i === st.sel ? 'sel' : ''}"><td>${i + 1}</td><td><b>${fmt(q.avg, 2)}</b></td><td>${sdTxt(q)}</td><td>${esc(monoTxt(q))}</td><td>${fmt(q.apex, 2)}</td><td>${fmt(dd, 2)}</td><td>${fmt(dd / theo * 1e6, 1)}</td><td>${fmt(q.height, 1)}</td><td>${fmt(q.pct, 1)}</td><td>${fmt(q.fwhm, 1)}</td><td>${esc(q.zText)}</td><td>${q.mod ? (q.mod.isRef ? 'ref' : (q.mod.delta >= 0 ? '+' : '') + fmt(q.mod.delta, 2)) : '–'}</td><td class="a" title="${q.mod ? esc(modText(q.mod)) : ''}">${q.mod ? modHTML(q.mod, i) : '–'}</td><td class="f">${esc(q.flag)}</td></tr>`;
+    return `<tr data-i="${i}" class="${i === st.sel ? 'sel' : ''}"><td>${i + 1}</td><td><b>${fmt(q.avg, 2)}</b></td><td>${sdTxt(q)}</td><td>${esc(monoTxt(q))}</td><td>${fmt(q.apex, 2)}</td><td>${fmt(dd, 2)}</td><td>${Math.abs(dd) > 200 ? '–' : fmt(dd / theo * 1e6, 1)}</td><td>${fmt(q.height, 1)}</td><td>${fmt(q.pct, 1)}</td><td>${fmt(q.fwhm, 1)}</td><td>${esc(q.zText)}</td><td>${q.mod ? (q.mod.isRef ? 'ref' : (q.mod.delta >= 0 ? '+' : '') + fmt(q.mod.delta, 2)) : '–'}</td><td class="a" title="${q.mod ? esc(modText(q.mod)) : ''}">${q.mod ? modHTML(q.mod, i) : '–'}</td><td class="f">${esc(q.flag)}</td></tr>`;
   }).join('');
 }
 $('pkBody').addEventListener('click', e => { const tr = e.target.closest('tr[data-i]'); if (!tr) return; const i = +tr.dataset.i; selectPeak(i); const q = st.peaks[i]; const span = Math.max(50, (q.hi - q.lo) * 8); massP.setRange(q.avg - span / 2, q.avg + span / 2); });

@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<title>ProMass IPMA — user guide</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="How to use ProMass IPMA: intact protein mass deconvolution and genetic code expansion analysis, step by step.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#07130d);--ink:light-dark(#0b0b10,#e8f3ec);--mut:light-dark(#5b6168,#93a69b);--line:light-dark(#dfe3e6,#1f3329);--acc:light-dark(#00a862,#2fd18a);--accink:light-dark(#ffffff,#04120b);--card:light-dark(#f6f8f9,#0b1c14);--warn:light-dark(#b26a00,#e8a33d);--bad:light-dark(#b02a37,#f2777f)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 Inter,system-ui,sans-serif}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600;line-height:1.15;margin:0}
+header{background:var(--acc);color:var(--accink)}
+header .in{max-width:1100px;margin:0 auto;padding:26px 22px}
+header h1{font-size:clamp(26px,3.4vw,38px)}
+header p{margin:8px 0 0;font-size:15px;opacity:.94;max-width:62ch}
+header a{color:inherit}
+main{max-width:1100px;margin:0 auto;padding:10px 22px 80px}
+section{padding:30px 0;border-bottom:1px solid var(--line)}
+section:last-child{border:0}
+h2{font-size:26px;margin:0 0 6px}
+h3{font-size:18px;margin:26px 0 6px}
+p,li{max-width:74ch}
+figure{margin:18px 0;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--card)}
+figure img{display:block;width:100%;height:auto}
+figcaption{padding:10px 14px;font-size:13.5px;color:var(--mut);border-top:1px solid var(--line)}
+.narrow{max-width:560px}
+ol.steps{padding-left:0;list-style:none;counter-reset:s}
+ol.steps>li{counter-increment:s;position:relative;padding:0 0 14px 44px}
+ol.steps>li::before{content:counter(s);position:absolute;left:0;top:1px;width:28px;height:28px;border-radius:50%;background:var(--acc);color:var(--accink);display:grid;place-items:center;font-weight:600;font-size:14px}
+.note{border-left:3px solid var(--acc);background:var(--card);padding:12px 16px;border-radius:0 8px 8px 0;margin:16px 0}
+.note.warn{border-color:var(--warn)}.note.bad{border-color:var(--bad)}
+.note b{display:block;margin-bottom:3px}
+table{border-collapse:collapse;width:100%;margin:16px 0;font-size:14.5px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mut);font-weight:600}
+code,kbd{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;background:var(--card);border:1px solid var(--line);border-radius:4px;padding:1px 5px}
+nav.toc{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 20px;margin:26px 0}
+nav.toc ol{margin:6px 0 0;padding-left:20px}
+nav.toc a{color:inherit}
+a{color:light-dark(#00703f,#4fe0a0)}
+svg.fig{display:block;width:100%;height:auto;background:var(--card);border:1px solid var(--line);border-radius:10px;margin:18px 0}
+.two{display:grid;gap:18px}
+@media(min-width:800px){.two{grid-template-columns:1fr 1fr}}
+footer{max-width:1100px;margin:0 auto;padding:0 22px 60px;color:var(--mut);font-size:14px}
+</style></head>
+<body>
+<header><div class="in">
+<h1>ProMass IPMA — user guide</h1>
+<p>Intact protein mass deconvolution from Thermo <code>.raw</code>, mzML and text files, with sequence-based assignment and genetic code expansion analysis. <a href="../index.html">Open the tool</a> · <a href="https://github.com/elwy-abdelkader/promass_ipma">Source</a></p>
+</div></header>
+<main>
+
+<nav class="toc"><b>On this page</b>
+<ol>
+<li><a href="#what">What the tool does</a></li>
+<li><a href="#quick">A five-minute first run</a></li>
+<li><a href="#load">1 · Loading data and choosing a retention window</a></li>
+<li><a href="#sequence">2 · Entering the sequence and the ncAA</a></li>
+<li><a href="#tags">3 · Purification tags, and why they decide what you can measure</a></li>
+<li><a href="#deconv">4 · Deconvolution settings</a></li>
+<li><a href="#results">5 · Reading the results</a></li>
+<li><a href="#gce">6 · Genetic code expansion</a></li>
+<li><a href="#solver">7 · When a peak will not assign</a></li>
+<li><a href="#report">8 · Reporting and export</a></li>
+<li><a href="#reference">9 · Checking the tool against a known answer</a></li>
+<li><a href="#trouble">Troubleshooting</a></li>
+</ol></nav>
+
+<section id="what">
+<h2>What the tool does</h2>
+<p>An electrospray mass spectrum of a protein is not one peak but a ladder of charge states, each at a different <i>m/z</i>. Deconvolution turns that ladder back into a single mass. This tool does that in the browser, then compares the masses it finds against the species your sequence could actually produce.</p>
+<svg class="fig" viewBox="0 0 900 230" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Charge states at many m/z values collapse into one mass">
+<style>.lb{font:13px Inter,sans-serif;fill:#5b6168}.ttl{font:600 14px Inter,sans-serif;fill:#0b0b10}.pk{stroke:#0b0b10;stroke-width:2;fill:none}.pk2{stroke:#00a862;stroke-width:2.5;fill:none}</style>
+<text class="ttl" x="40" y="26">Measured: one species, many charge states</text>
+<line x1="40" y1="150" x2="400" y2="150" stroke="#dfe3e6"/>
+<g class="pk"><path d="M70 150 l8 -34 l8 34"/><path d="M120 150 l8 -52 l8 52"/><path d="M170 150 l8 -66 l8 66"/><path d="M220 150 l8 -58 l8 58"/><path d="M270 150 l8 -40 l8 40"/><path d="M320 150 l8 -24 l8 24"/></g>
+<text class="lb" x="66" y="168">18+</text><text class="lb" x="116" y="168">16+</text><text class="lb" x="166" y="168">14+</text><text class="lb" x="216" y="168">12+</text><text class="lb" x="266" y="168">10+</text><text class="lb" x="316" y="168">8+</text>
+<text class="lb" x="40" y="195">m/z →</text>
+<path d="M430 110 h60 m0 0 l-12 -8 m12 8 l-12 8" stroke="#00a862" stroke-width="2" fill="none"/>
+<text class="lb" x="424" y="96" style="fill:#00a862">deconvolution</text>
+<text class="ttl" x="540" y="26">Recovered: one mass</text>
+<line x1="540" y1="150" x2="860" y2="150" stroke="#dfe3e6"/>
+<g class="pk2"><path d="M690 150 l10 -90 l10 90"/></g>
+<text class="lb" x="650" y="168">12,554.9 Da</text>
+<text class="lb" x="540" y="195">neutral mass →</text>
+</svg>
+<p>Everything runs locally in your browser. No file is uploaded anywhere, which is why a <code>.raw</code> file opens as fast as it does and why nothing leaves your machine.</p>
+</section>
+
+<section id="quick">
+<h2>A five-minute first run</h2>
+<ol class="steps">
+<li><b>Open the tool</b> and drop in a <code>.raw</code>, <code>.mzML</code>, <code>.mzXML</code> or two-column text file.</li>
+<li><b>Pick a retention window</b> over your peak in the chromatogram, or press <b>Auto window</b>, then <b>Average scans</b>.</li>
+<li><b>Paste your protein sequence</b>, with <code>X</code> at the ncAA position, and choose the ncAA from the list.</li>
+<li><b>Press Fit range to sequence</b>, so the mass and charge range cover every species the sequence can produce.</li>
+<li><b>Press Run deconvolution.</b> Peaks appear with assignments, and the genetic code expansion panel fills in.</li>
+</ol>
+<p>Everything below is detail on those five steps.</p>
+</section>
+
+<section id="load">
+<h2>1 · Loading data and choosing a retention window</h2>
+<p>Thermo <code>.raw</code> files are read directly — no Xcalibur, no conversion. mzML and mzXML are read too, including gzipped, zlib-compressed and MS-Numpress encodings. A plain two-column <code>m/z &nbsp; intensity</code> text file also works if you already have an averaged spectrum.</p>
+<figure><img src="img/02_chromatogram.png" alt="Total ion chromatogram with a shaded retention window and the averaged scan count"><figcaption>The chromatogram, with the selected retention window shaded. Drag across the peak, or press Auto window, then Average scans.</figcaption></figure>
+<p>The window matters more than it looks. Averaging two scans gives a noisier spectrum than averaging twenty, and the tool warns you when the window it chose is narrow. For comparing samples with each other, set a fixed window width rather than using Auto, so every sample is treated identically.</p>
+<div class="note"><b>Protein eluting across a wide peak?</b> Use the feature finder instead: it locates every species across the whole run, then re-deconvolves each one in its own window.</div>
+</section>
+
+<section id="sequence">
+<h2>2 · Entering the sequence and the ncAA</h2>
+<p>Paste the sequence of the construct you expect, including any tag. Mark each non-canonical position with <code>X</code>.</p>
+<div class="two">
+<figure><img src="img/03_ncaa_search.png" alt="The ncAA list with a search box, filtered by typing"><figcaption>Type to filter the ncAA list. Exact abbreviations rank first.</figcaption></figure>
+<figure><img src="img/05_tags.png" alt="Purification tag track showing a His6 tag and the ncAA site"><figcaption>Detected tags and sites are drawn on a position track.</figcaption></figure>
+</div>
+<div class="note warn"><b>Check what you actually selected.</b> Searching for an abbreviation can match several entries — <code>F3F</code> also appears inside <code>CF3F</code>, and the two differ by one CH₂, so picking the wrong one shifts every expected mass by 14 Da. Exact matches now sort to the top, but confirm the name shown in the dropdown before running.</div>
+<p>The rest of the sequence panel controls which species get generated: initiator methionine handling, disulfides, protease cleavage, near-cognate misincorporation, ragged terminal truncation, and termination at the ncAA codon.</p>
+<figure class="narrow"><img src="img/04_sequence.png" alt="The sequence panel with its options"><figcaption>Sequence options. Turn on <b>truncation at the ncAA site</b> for any genetic code expansion sample — it generates the chain that terminates at the amber codon.</figcaption></figure>
+</section>
+
+<section id="tags">
+<h2>3 · Purification tags, and why they decide what you can measure</h2>
+<p>The sequence is scanned for poly-His, Strep-tag II and Twin-Strep, FLAG and 3×FLAG, HA, c-Myc, V5, S-tag, T7, calmodulin-binding peptide, SBP, AviTag and the sortase motif, and for TEV, HRV-3C, thrombin, Factor Xa and enterokinase cleavage sites.</p>
+<p>This is not decoration. Where the tag sits relative to the ncAA codon decides whether suppression efficiency can be measured at all.</p>
+<svg class="fig" viewBox="0 0 900 250" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="A C-terminal tag is lost by the terminated chain; an N-terminal tag is kept">
+<style>.t{font:13px Inter,sans-serif;fill:#5b6168}.h{font:600 13.5px Inter,sans-serif;fill:#0b0b10}.ch{fill:#dfe3e6}.tg{fill:#00a862}.x{fill:#b02a37}</style>
+<text class="h" x="30" y="28">Tag after the ncAA codon — the terminated chain loses it</text>
+<rect class="ch" x="30" y="42" width="520" height="22" rx="4"/><rect class="tg" x="500" y="42" width="50" height="22" rx="4"/><rect class="x" x="250" y="38" width="4" height="30"/>
+<text class="t" x="232" y="84">amber codon</text><text class="t" x="496" y="84">His tag</text>
+<rect class="ch" x="30" y="104" width="220" height="22" rx="4"/>
+<text class="t" x="262" y="120" style="fill:#b02a37">terminated chain — no tag, so IMAC washes it away and it is never measured</text>
+<text class="h" x="30" y="172">Tag before the ncAA codon — the terminated chain keeps it</text>
+<rect class="ch" x="30" y="186" width="520" height="22" rx="4"/><rect class="tg" x="30" y="186" width="50" height="22" rx="4"/><rect class="x" x="250" y="182" width="4" height="30"/>
+<rect class="ch" x="30" y="222" width="220" height="22" rx="4"/><rect class="tg" x="30" y="222" width="50" height="22" rx="4"/>
+<text class="t" x="262" y="238" style="fill:#00a862">terminated chain still binds, so suppression efficiency is measurable</text>
+</svg>
+<p>Every expected species reports which tags it still carries. A species that has lost its only affinity tag is marked in red: affinity purification removed it before the measurement, so its absence from the spectrum is evidence about the purification and not about what the cells made. A poly-His shortened to four or five histidines is marked as weakened rather than lost, because it still binds, just more weakly.</p>
+<div class="note bad"><b>If your construct is tagged only at the C-terminus</b> and you purified by IMAC, the suppression efficiency from that sample is an artefact of the purification. Measure it on clarified lysate, or put a tag in front of the site.</div>
+</section>
+
+<section id="deconv">
+<h2>4 · Deconvolution settings</h2>
+<figure class="narrow"><img src="img/06_deconv_settings.png" alt="Deconvolution settings panel"><figcaption>The defaults suit a 10–60 kDa protein. <b>Fit range to sequence</b> replaces them with the range your sequence actually needs.</figcaption></figure>
+<table>
+<tr><th>Setting</th><th>What it does</th><th>When to change it</th></tr>
+<tr><td>Mass min / max</td><td>the mass window searched</td><td>always press <b>Fit range to sequence</b> when you have a sequence: a chain terminated at the amber codon is far lighter than the product and sits below the default floor</td></tr>
+<tr><td>Charge min / max</td><td>the charge states considered</td><td>a light species is only seen at low charge, so the charge range has to follow the mass range; Fit range sets both</td></tr>
+<tr><td>Mass bin</td><td>resolution of the mass grid</td><td>0.5 Da for proteins under ~20 kDa, 1 Da above</td></tr>
+<tr><td>Iterations</td><td>Richardson–Lucy iterations</td><td>more sharpens peaks but amplifies noise; 100 is a good default</td></tr>
+<tr><td>Peak FWHM</td><td>the width of a single <i>m/z</i> peak</td><td>press <b>Estimate from data</b> rather than guessing</td></tr>
+<tr><td>Min height</td><td>peaks below this fraction of the tallest are ignored</td><td>lower it to 0.5 % to see minor species such as ragged truncations</td></tr>
+<tr><td>Tolerance</td><td>how close an assignment must be</td><td>0.2–0.3 Da for clean data; 1 Da invites coincidences</td></tr>
+</table>
+<div class="note"><b>A warning appears under the mass range</b> whenever an expected species falls outside it — for example <i>2 expected species outside this range, from 3,882 Da</i>. That is the most common reason a suppression efficiency comes back as a perfect 100 %: the terminated chain was never in the search window.</div>
+</section>
+
+<section id="results">
+<h2>5 · Reading the results</h2>
+<figure><img src="img/08_mass_spectrum.png" alt="Zero-charge mass spectrum with annotated peaks"><figcaption>The deconvolved mass spectrum. Expected species are marked; click a peak to select it everywhere else on the page.</figcaption></figure>
+<p>The peak table lists every mass found, with its spread across charge states, height, area and width.</p>
+<figure><img src="img/09b_peaks_assignment.png" alt="Peak table showing assignments, tiers, errors, p-values and harmonic flags"><figcaption>Assignments, with the tier, the mass error and a p-value from a decoy search. Artefacts at one half and one third of a strong mass are flagged as harmonics rather than reported as species.</figcaption></figure>
+<p>Each assignment carries a tier:</p>
+<table>
+<tr><th>Tier</th><th>Meaning</th></tr>
+<tr><td><b>Confident</b></td><td>close in mass, few modifications, no rare ones, no competing species of a different identity, and a significant decoy p-value</td></tr>
+<tr><td><b>Tentative</b></td><td>fits, but something is weak: a larger error, a rare modification, or another species fits nearly as well</td></tr>
+<tr><td><b>Unassigned</b></td><td>nothing within tolerance; the closest candidates are listed so you can judge for yourself</td></tr>
+</table>
+<p>The expected-species table reorders itself after a run so observed species come first, and the charge × mass map shows which charge states supported each mass.</p>
+<figure><img src="img/13_charges.png" alt="Charge state table for the selected peak"><figcaption>Per-charge masses for the selected peak. A charge state that disagrees with the rest is usually overlap with another species.</figcaption></figure>
+</section>
+
+<section id="gce">
+<h2>6 · Genetic code expansion</h2>
+<p>When the sequence contains an ncAA site, this panel converts the peak areas into the numbers a genetic code expansion experiment is judged on.</p>
+<figure><img src="img/11_gce.png" alt="Genetic code expansion panel with four metrics, a composition bar chart and caveats"><figcaption>Each figure is shown with the two areas it was divided from, so nobody has to guess what the denominator was.</figcaption></figure>
+<svg class="fig" viewBox="0 0 900 215" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="How the four metrics divide the signal">
+<style>.s{font:13px Inter,sans-serif;fill:#5b6168}.sh{font:600 13px Inter,sans-serif;fill:#0b0b10}</style>
+<rect x="40" y="40" width="400" height="26" fill="#00a862"/><rect x="440" y="40" width="70" height="26" fill="#e8a33d"/><rect x="510" y="40" width="130" height="26" fill="#b02a37"/><rect x="640" y="40" width="190" height="26" fill="#9aa5ad"/>
+<text class="s" x="40" y="32">ncAA</text><text class="s" x="440" y="32">changed</text><text class="s" x="510" y="32">near-cognate</text><text class="s" x="640" y="32">terminated</text>
+<path d="M40 80 v10 h600 v-10" stroke="#5b6168" fill="none"/><text class="sh" x="250" y="106">read through the codon</text>
+<path d="M40 126 v10 h790 v-10" stroke="#5b6168" fill="none"/><text class="sh" x="330" y="152">every chain covering the site</text>
+<text class="s" x="40" y="186">Suppression = read through ÷ every chain · Fidelity = (ncAA + changed) ÷ read through</text>
+<text class="s" x="40" y="204">Intact yield = ncAA ÷ every chain · Integrity = ncAA ÷ (ncAA + changed)</text>
+</svg>
+<p>The panel refuses to let a meaningless number look clean. It raises a caveat when a tag after the ncAA codon means the terminated species was purified away, when that species falls outside the mass or charge range, when termination was never modelled, and when a large unassigned fraction bounds every ratio. All four figures are area ratios that assume equal ionisation, which the panel also states.</p>
+</section>
+
+<section id="solver">
+<h2>7 · When a peak will not assign</h2>
+<p>A peak that will not assign is often the expected chain carrying something unexpected at the ncAA position. Subtracting the rest of the chain gives the mass of whatever sits there.</p>
+<figure><img src="img/12_solver.png" alt="Unknown residue panel showing implied residue masses and tiered candidates"><figcaption>The implied residue mass is reported whether or not anything matches — it is the number you actually need.</figcaption></figure>
+<p>Candidates are restricted to what the experiment can produce: a canonical residue from near-cognate misincorporation, the supplied ncAA with its side chain changed, and either of those plus one modification or adduct anywhere on the chain, with each modification's residue, N-terminus and tag requirements checked against your sequence. The rest of the ncAA list is searched only if you ask, as contamination or carryover, because an amino acid that was never in the medium cannot be incorporated.</p>
+<div class="note warn"><b>Read the chance column before believing a match.</b> Candidates are grouped into plausibility tiers, and each tier reports how many of its members fall within the tolerance of any given mass by chance alone. A tier-1 match well inside the tolerance is worth following up. A tier-3 match, drawn from a pool of several hundred, usually is not.</div>
+</section>
+
+<section id="report">
+<h2>8 · Reporting and export</h2>
+<p>Every table exports to CSV, every plot to SVG, and the whole analysis to a self-contained HTML report carrying the parameters, the caveats and the version number.</p>
+<figure><img src="img/14_reporting_block.png" alt="The genetic code expansion reporting block in text form"><figcaption>The reporting block, inside the genetic code expansion panel. Copy as text or JSON, or download the JSON.</figcaption></figure>
+<p>The block carries what another laboratory needs to repeat the measurement and compare it: the definition of each figure, each figure with the two areas it came from, the construct and its tags, every acquisition and processing parameter, the caveats raised, the exact version, and a SHA-256 checksum of the source file. There is no random component anywhere in the pipeline, so the same file processed with the same parameters reproduces the same numbers exactly.</p>
+<div class="note"><b>For a study, fix the parameters once and reuse them.</b> Set the retention window width explicitly rather than using Auto, use one tolerance throughout, run the −ncAA control through identical settings, and report the unassigned fraction next to every ratio. A fidelity of 100 % over 60 % of the area is a different claim from one over 95 %.</div>
+</section>
+
+<section id="reference">
+<h2>9 · Checking the tool against a known answer</h2>
+<p>The repository includes a reference spectrum in <code>reference/</code> whose composition was declared before the file was built, so a pipeline can be told it is wrong rather than merely different. It contains full-length protein with the ncAA, termination at the amber codon, two near-cognate misincorporations, an ncAA whose side chain has reacted, a ragged truncation, a sodium adduct and a gluconoylated form.</p>
+<p>Load it, follow the settings in <code>reference/README.md</code>, and compare against <code>ground_truth.json</code>. The current version recovers every species within 0.13 Da and every abundance within 0.19 percentage points. Running it is also the fastest way to learn the interface on data where you already know the answer.</p>
+<div class="note"><b>Two abundance columns.</b> The ground truth reports both the composition the file was built from and what the acquired <i>m/z</i> range actually contains. About 92 % of each large species falls inside the window against roughly 60 % of the 4 kDa terminated chain, so light species are under-counted before any processing happens. That is a property of real measurements too, reproduced deliberately.</div>
+</section>
+
+<section id="trouble">
+<h2>Troubleshooting</h2>
+<table>
+<tr><th>What you see</th><th>Why, and what to do</th></tr>
+<tr><td>Suppression efficiency is exactly 100 %</td><td>the terminated chain was never searched for, or was purified away. Check the warning under the mass range, turn on termination at the ncAA site, and read the tag caveat</td></tr>
+<tr><td>Every expected mass is wrong by a constant</td><td>usually the wrong ncAA was selected from the list, or the chromophore state is wrong for a fluorescent protein</td></tr>
+<tr><td>Small peaks show no mass</td><td>they are below the Min height threshold; lower it to 0.5 %</td></tr>
+<tr><td>A species you expect is missing</td><td>check it is inside the mass range and that at least one of its charge states lies in the acquired <i>m/z</i> range — both are checked for you by Fit range to sequence</td></tr>
+<tr><td>Peaks at half and a third of a real mass</td><td>harmonics of a strong species; they are flagged in the Note column and excluded from the solver</td></tr>
+<tr><td>Assignments look over-confident</td><td>tighten the tolerance. At 1 Da with a deep modification search, coincidences are expected rather than rare</td></tr>
+<tr><td>Feature finding is slow on a long run</td><td>it deconvolves each feature separately; narrow the retention range or raise the feature threshold</td></tr>
+</table>
+</section>
+
+</main>
+<footer>ProMass IPMA · <a href="../index.html">open the tool</a> · <a href="https://github.com/elwy-abdelkader/promass_ipma">source and reference data</a></footer>
+</body></html>

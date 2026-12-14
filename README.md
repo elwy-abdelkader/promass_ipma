@@ -5,6 +5,9 @@ Everything runs client-side; data never leave the browser.
 
 **Live:** https://elwy-abdelkader.github.io/promass_ipma/
 
+
+**[User guide](https://elwy-abdelkader.github.io/promass_ipma/docs/guide.html)** — how to use the tool, step by step, with screenshots.
+
 ## Workflow
 1. **Sequence** — paste the construct; mark non-canonical amino acid (ncAA) sites with `X` and pick the ncAA for each (72 built in, plus custom). Reports length, pI, ε280, elemental formula, and expected average and monoisotopic masses (computed from elemental formulas; ncAA formulas derived from their SMILES).
 2. **Expected species** — N-terminal Met retained / removed / removed + acetylated (E. coli MetAP rule for the default), 0…n disulfides, fluorescent-protein chromophore maturation (GFP-type −H₂O −2H; red DsRed/mCherry-type −H₂O −4H; immature and dehydrated intermediates; red-chromophore acylimine hydrolysis fragments; custom shift; triad found automatically), ncAA incorporated vs misincorporated natural residue vs truncation at the ncAA site, uncleaved vs protease-cleaved product (TEV, HRV 3C, thrombin, factor Xa, enterokinase; product = fragment without His₆), ragged N- and C-terminal truncations (proteolysis; up to 20 residues from each end by default, never into the chromophore).
