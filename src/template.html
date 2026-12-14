@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#ffffff,#07130d);--ink:light-dark(#0b0b10,#e8f3ec);--mut:light-dark(#5b6168,#93a69b);--line:light-dark(#dfe3e6,#1f3329);--acc:light-dark(#00a862,#2fd18a);--accink:light-dark(#ffffff,#04120b);--mist:light-dark(#eafaf2,#0d2419);--warn:light-dark(#b45309,#f0a54a);--card:light-dark(#f6f8f9,#0b1c14)}
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#07130d);--ink:light-dark(#0b0b10,#e8f3ec);--mut:light-dark(#5b6168,#93a69b);--line:light-dark(#dfe3e6,#1f3329);--acc:light-dark(#00a862,#2fd18a);--accink:light-dark(#ffffff,#04120b);--mist:light-dark(#eafaf2,#0d2419);--warn:light-dark(#b45309,#f0a54a);--card:light-dark(#f6f8f9,#0b1c14);--bad:light-dark(#b02a37,#f2777f)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
@@ -226,6 +226,12 @@ tr.main td{background:var(--mist);font-weight:600}
 .bar2{display:grid;grid-template-columns:minmax(0,14em) minmax(0,1fr) 4.5em;gap:8px;align-items:center;font-size:13px;margin:3px 0}
 .bar2 .t{height:12px;background:var(--line);border-radius:3px;overflow:hidden}.bar2 .t i{display:block;height:100%;background:var(--acc)}
 .bar2 .v{text-align:right;font-variant-numeric:tabular-nums}
+.bar2 .t i.good{background:var(--acc)}.bar2 .t i.warn{background:var(--warn)}.bar2 .t i.bad{background:var(--bad)}.bar2 .t i.na{background:var(--mut)}
+.gceNote{border-left:3px solid var(--warn);background:var(--card);padding:8px 12px;margin:8px 0;border-radius:0 6px 6px 0;font-size:13px}
+.gceNote.hard{border-color:var(--bad)}
+.kpis .nm b{color:var(--mut);font-size:22px}
+.kpis .sub{font-size:11.5px;line-height:1.35;max-width:22em;color:var(--mut);margin-top:2px}
+#gceKpis{align-items:flex-start}
 #batchBody td:first-child,#batchBody td:nth-child(8),#batchBody td:nth-child(9){text-align:left;white-space:normal}
 #batchBody tr{cursor:pointer}
 tr.out td{color:var(--mut);text-decoration:line-through}
@@ -348,6 +354,13 @@ tbody tr{cursor:pointer}
     </details>
   </section>
 
+  <section class="panel" id="gcePanel" hidden>
+    <div class="ph"><h2>Genetic code expansion</h2><div class="tools"><label class="chk" style="margin:0"><input type="checkbox" id="gceTent"> Include tentative</label><button class="btn" id="gceCsv">CSV</button></div></div>
+    <div class="kpis" id="gceKpis"></div>
+    <div id="gceBars" class="comp"></div>
+    <div id="gceWarn"></div>
+  </section>
+
   <section class="panel" id="compPanel" hidden>
     <div class="ph"><h2>Composition (from peak areas)</h2><div class="tools"><label class="chk" style="margin:0"><input type="checkbox" id="compTent"> Include tentative</label><button class="btn" id="compCsv">CSV</button></div></div>
     <div id="compBody" class="comp"></div>
@@ -381,7 +394,7 @@ tbody tr{cursor:pointer}
 </footer>
 
 <script>
-const APP_VERSION = 'v1.8.0', APP_DATE = '2026-12-13', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
+const APP_VERSION = 'v1.9.0', APP_DATE = '2026-12-13', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
 document.getElementById('appVer').textContent = `Version ${APP_VERSION} (${APP_DATE})`;
 </script>
 <script id="coreScript">
@@ -1213,7 +1226,7 @@ function pick() {
   const out = analysePeaks(st.res, st.pre, st.params, st.raw, readUI());
   st.peaks = out.peaks; st.monoNote = out.note;
   st.sel = st.peaks.length ? st.peaks.reduce((bi, q, i, a) => q.height > a[bi].height ? i : bi, 0) : -1;
-  renderTable(); renderKpis(); renderZ(); renderEnv(); renderComp(); renderCmp(); renderSpecies(); renderLadders(); renderIso();
+  renderTable(); renderKpis(); renderZ(); renderEnv(); renderComp(); renderGce(); renderCmp(); renderSpecies(); renderLadders(); renderIso();
 }
 function renderLadders() {
   const L = st.ladder; $('ladPanel').hidden = !st.res;
@@ -1398,7 +1411,7 @@ function modText(md) {
   return md.matches.map(h => fmtH(h, false)).join('; ');
 }
 function shortMod(md) { const h = (md.monoMatches && md.monoMatches[0]) || md.matches[0]; return h ? h.short || '' : ''; }
-function reassign() { if (!st.res) return; const ui = readUI(); annotate(st.peaks, ui); envAll(st.peaks, ui, st.raw); renderEnv(); renderTable(); drawMass(true); renderKpis(); renderComp(); renderSpecies(); }
+function reassign() { if (!st.res) return; const ui = readUI(); annotate(st.peaks, ui); envAll(st.peaks, ui, st.raw); renderEnv(); renderTable(); drawMass(true); renderKpis(); renderComp(); renderGce(); renderSpecies(); }
 for (const id of ['modOn', 'seqAnnot', 'modRef', 'modTol', 'modDepth', 'modTop', 'modCustom', 'modAnnot', 'monoTol']) $(id).addEventListener('change', reassign);
 $('modCats').addEventListener('change', reassign);
 for (const id of ['monoOn', 'monoAn']) $(id).addEventListener('change', () => { if (st.res) { pick(); drawMass(true); drawMz(true); setStatus(st.monoNote || 'Monoisotopic mode off.'); } });
@@ -1437,6 +1450,25 @@ function renderZ() {
   $('zBody').innerHTML = q.zm.rows.slice().sort((a, b) => a.z - b.z).map(r => { const pm = per[r.z]; return `<tr class="${r.out ? 'out' : ''}"><td>${r.z}</td><td>${r.mz.toFixed(4)}</td><td>${fmt(r.mass, 2)}</td><td>${Number.isFinite(q.zm.mean) ? (r.mass - q.zm.mean >= 0 ? '+' : '') + (r.mass - q.zm.mean).toFixed(2) : '–'}</td><td>${(r.rel * 100).toFixed(0)}%</td><td>${pm ? (pm.ok ? fmt(pm.mono, 4) + (pm.out ? ' (outlier)' : '') : pm.resolved === false ? 'unresolved' : 'poor fit') : '–'}</td><td>${r.weak ? 'weak' : r.out ? 'outlier' : 'yes'}</td></tr>`; }).join('');
 }
 $('zCsv').addEventListener('click', () => { const q = st.peaks[st.sel]; if (!q) return; const per = q.monoFit ? Object.fromEntries(q.monoFit.per.map(p => [p.z, p])) : {}; const rows = [['z', 'mz_centroid', 'mass_Da', 'rel_intensity', 'used', 'mono_fit_Da', 'mono_fit_cosine']]; q.zm.rows.forEach(r => { const pm = per[r.z]; rows.push([r.z, r.mz.toFixed(5), r.mass.toFixed(3), r.rel.toFixed(4), r.weak ? 'weak' : r.out ? 'outlier' : 'yes', pm && pm.ok ? pm.mono.toFixed(5) : '', pm && pm.cos ? pm.cos.toFixed(4) : '']); }); const t = csv(rows); save(`${base()}_charge_states_peak${st.sel + 1}_${stamp()}.csv`, t, t); });
+function renderGce() {
+  const g = gceStats(st.peaks, { tentative: $('gceTent').checked, seq: ($('seq').value || '').replace(/[^A-Za-z]/g, ''),
+    species: seqState.species, massMin: st.params ? st.params.massMin : 0, massMax: st.params ? st.params.massMax : 0,
+    zMin: st.params ? st.params.zMin : 0, zMax: st.params ? st.params.zMax : 0,
+    mzLo: st.raw && st.raw.mz ? st.raw.mz[0] : 0, mzHi: st.raw && st.raw.mz ? st.raw.mz[st.raw.mz.length - 1] : 0 });
+  st.gce = g;
+  if (!g) { $('gcePanel').hidden = true; return; }
+  $('gcePanel').hidden = false;
+  $('gceKpis').innerHTML = g.metrics.map(m => `<div${m.value === null ? ' class="nm"' : ''}><b>${m.value === null ? 'n/a' : m.value.toFixed(1) + '%'}</b><span>${esc(m.label)}</span><span class="sub">${esc(m.hint)}<br>${esc(m.basis)}</span></div>`).join('');
+  $('gceBars').innerHTML = `<div><h3>What happened at the ncAA codon (share of peak area)</h3>${g.rows.map(r => `<div class="bar2"><span>${esc(r.label)}</span><span class="t"><i class="${r.cls}" style="width:${Math.max(0.5, r.pct).toFixed(1)}%"></i></span><span class="v">${r.pct.toFixed(1)}%</span></div>`).join('')}</div>`;
+  $('gceWarn').innerHTML = g.warnings.map(w => `<p class="gceNote${['tag', 'range', 'z', 'notrunc'].includes(w.k) ? ' hard' : ''}">${esc(w.t)}</p>`).join('');
+}
+$('gceTent').addEventListener('change', renderGce);
+$('gceCsv').addEventListener('click', () => { const g = st.gce; if (!g) return;
+  const rows = [['metric', 'percent']]; g.metrics.forEach(m => rows.push(['"' + m.label + '"', m.value === null ? '' : m.value.toFixed(2)]));
+  rows.push([]); rows.push([['"category"'], '"percent_of_total_area"']); g.rows.forEach(r => rows.push(['"' + r.label + '"', r.pct.toFixed(2)]));
+  rows.push([]); rows.push(['"caveat"']); g.warnings.forEach(w => rows.push(['"' + w.t.replace(/"/g, '""') + '"']));
+  const t = csv(rows); save(`${base()}_gce_${stamp()}.csv`, t, t); });
+
 function renderComp() {
   const g = composition(st.peaks, { tentative: $('compTent').checked }); st.comp = g;
   if (!g.length) { $('compPanel').hidden = true; return; }
@@ -1608,6 +1640,7 @@ function buildReport() {
   rows.push(`<h2>Peaks</h2><table><tr><th>#</th><th>Average (Da)</th><th>± SD (n)</th><th>Mono (Da)</th><th>Area %</th><th>Charges</th><th class="l">Assignment</th></tr>${P.map((p, i) => `<tr><td>${i + 1}</td><td>${fmt(p.avg, 2)}</td><td>${sdTxt(p)}</td><td>${Number.isFinite(p.mono) ? fmt(p.mono, 4) : '–'}</td><td>${p.pct.toFixed(1)}</td><td>${e(p.zText)}</td><td class="l">${p.mod ? e(modText(p.mod)) : '–'}${p.flag ? '<br><span class="mut">' + e(p.flag) + '</span>' : ''}</td></tr>`).join('')}</table>`);
   if (st.gfit) rows.push(`<h2>Gaussian fit (${fmt(st.gfit.range[0], 0)}–${fmt(st.gfit.range[1], 0)} Da)</h2><table><tr><th>#</th><th>Centre (Da)</th><th>± SE (formal)</th><th>FWHM (Da)</th><th>Area (%)</th></tr>${st.gfit.comps.map((c, i) => `<tr><td>${i + 1}</td><td>${fmt(c.mu, 2)}</td><td>${Number.isFinite(c.muSE) ? c.muSE.toFixed(2) : '–'}</td><td>${c.fwhm.toFixed(2)}</td><td>${c.pct.toFixed(1)}</td></tr>`).join('')}</table><div class="mut">${st.gfit.shared ? 'Shared width' : 'Independent widths'}; R² ${st.gfit.r2.toFixed(4)}. Area % is within the fitted range.</div>`);
   if (st.ladder) rows.push(`<h2>Adduct ladders</h2>${st.ladder.steps.length ? `<table><tr><th>Step Δ (Da)</th><th>Lighter peaks linked</th><th class="l">Pairs</th><th class="l">Matches</th></tr>${st.ladder.steps.map(t => `<tr><td>${t.d >= 0 ? '+' : ''}${t.d.toFixed(2)}</td><td>${t.n}${t.chain ? ' (chain)' : ''}</td><td class="l">${t.pairs.slice(0, 8).map(([a, b]) => `${a + 1}→${b + 1}`).join(', ')}</td><td class="l">${e(t.name || 'unknown')}</td></tr>`).join('')}</table>` : '<div>No recurring mass difference between peaks.</div>'}`);
+  if (st.gce) rows.push(`<h2>Genetic code expansion</h2><table><tr><th class="l">Measure</th><th>Value</th><th class="l">Definition</th></tr>${st.gce.metrics.map(m => `<tr><td class="l">${e(m.label)}</td><td>${m.value === null ? 'n/a' : m.value.toFixed(1) + '%'}</td><td class="l">${e(m.hint)} — ${e(m.basis)}</td></tr>`).join('')}</table><div style="margin-top:8px">${st.gce.rows.map(r => `<div class="bar"><span>${e(r.label)}</span><span><i style="width:${r.pct.toFixed(1)}%"></i></span><span>${r.pct.toFixed(1)}%</span></div>`).join('')}</div>${st.gce.warnings.map(w => `<p class="mut">${e(w.t)}</p>`).join('')}`);
   if (st.comp && st.comp.length) rows.push(`<h2>Composition (from peak areas)</h2>${st.comp.map(g => `<div><b>${e(g.title)}</b>${g.rows.map(r => `<div class="bar"><span>${e(r.label)}</span><span><i style="width:${r.pct.toFixed(1)}%"></i></span><span>${r.pct.toFixed(1)}%</span></div>`).join('')}</div>`).join('')}<div class="mut">Assumes equal ionisation and detection of all species (semi-quantitative). Counts ${$('compTent').checked ? 'confident and tentative' : 'only confident'} assignments; harmonic artefacts excluded from the total.</div>`);
   if (q && q.zm && q.zm.rows.length) rows.push(`<h2>Charge-state masses (peak ${st.sel + 1})</h2><table><tr><th>z</th><th>m/z centroid</th><th>Mass (Da)</th><th>Rel. intensity</th><th>Used</th></tr>${q.zm.rows.slice().sort((a, b) => a.z - b.z).map(r => `<tr><td>${r.z}</td><td>${r.mz.toFixed(4)}</td><td>${fmt(r.mass, 2)}</td><td>${(r.rel * 100).toFixed(0)}%</td><td>${r.weak ? 'weak' : r.out ? 'outlier' : 'yes'}</td></tr>`).join('')}</table>`);
   if (cmp.ref && cmp.rows) rows.push(`<h2>Comparison with ${e(cmp.ref.name)}</h2><table><tr><th>Current (Da)</th><th>Reference (Da)</th><th>Δ (Da)</th><th>Current %</th><th>Reference %</th></tr>${cmp.rows.map(r => `<tr><td>${Number.isFinite(r.cur) ? fmt(r.cur, 2) : 'absent'}</td><td>${Number.isFinite(r.ref) ? fmt(r.ref, 2) : 'absent'}</td><td>${Number.isFinite(r.d) ? r.d.toFixed(2) : '–'}</td><td>${r.cp.toFixed(1)}</td><td>${r.rp.toFixed(1)}</td></tr>`).join('')}</table>`);

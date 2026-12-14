@@ -357,4 +357,81 @@ function makeZip(files) {
 function b64enc(ta) { const u8 = new Uint8Array(ta.buffer, ta.byteOffset, ta.byteLength); let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
 function b64dec(str, Type) { const bin = atob(str), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); return new Type(u8.buffer); }
 
-if (typeof module !== 'undefined') module.exports = { fitGaussians, calibrateLinear, findLadders, libMerge, linkFeatures, envelopeCheck, median, meanSD, chargeMasses, rawResolution, fwhmAt, fitMono, composition, makeZip };
+// ---------- Genetic code expansion: suppression, fidelity, side-chain integrity ----------
+// Buckets the assigned peak area by what happened at the amber (ncAA) codon, then derives the three
+// ratios a GCE experiment is judged on. Everything rests on the assignments, so the caveats that
+// decide whether the numbers mean anything are returned with them, not buried in a footnote.
+function gceBucket(h) {
+  const sp = h.sp;
+  if (sp.siteRemoved) return 'removed';            // the site is not in this fragment: says nothing about the codon
+  if (!sp.ncaaState) return null;
+  if (sp.ncaaState === 'incorporated') return 'ncaa';
+  if (sp.ncaaState === 'degraded') return 'deg';
+  if (sp.ncaaState === 'truncated') return 'trunc';
+  return sp.ncaaState;                              // 'mis:Y', 'mis:Q+F', ...
+}
+function gceStats(peaks, opts = {}) {
+  const real = (peaks || []).filter(q => !/harmonic/.test(q.flag || ''));
+  const tot = real.reduce((a, q) => a + q.area, 0);
+  if (!(tot > 0)) return null;
+  const B = { ncaa: 0, deg: 0, trunc: 0, removed: 0, unassigned: 0, mis: {} };
+  let anySite = false;
+  for (const q of real) {
+    const v = q.area / tot * 100, m = q.mod;
+    const useMono = m && m.monoMatches && m.monoMatches.length;
+    const top = m && m.seq && (useMono ? m.monoMatches[0] : m.matches[0]);
+    const tier = top ? top.tier : 'unassigned';
+    if (!top || !(tier === 'confident' || (opts.tentative && tier === 'tentative'))) { B.unassigned += v; continue; }
+    const b = gceBucket(top);
+    if (b === null) continue;                       // sequence has no ncAA site
+    anySite = true;
+    const alts = (useMono ? m.monoAlts : m.alts) || [];
+    if (alts.some(a => gceBucket(a) !== b)) { B.unassigned += v; continue; }
+    if (b.startsWith('mis:')) B.mis[b.slice(4)] = (B.mis[b.slice(4)] || 0) + v; else B[b] += v;
+  }
+  if (!anySite) return null;
+  const mis = Object.values(B.mis).reduce((a, v) => a + v, 0);
+  const read = B.ncaa + B.deg + mis, site = read + B.trunc;
+  const mk = (key, label, num, den, hint) => ({ key, label, value: den > 0 ? num / den * 100 : null, hint,
+    basis: den > 0 ? `${num.toFixed(1)}% ÷ ${den.toFixed(1)}% of the total peak area` : 'no assigned area in the denominator' });
+  const metrics = [
+    mk('supp', 'Suppression efficiency', read, site, 'read through the ncAA codon ÷ (read through + terminated at it)'),
+    mk('fid', 'Incorporation fidelity', B.ncaa + B.deg, read, 'ncAA ÷ (ncAA + near-cognate residue), among chains that read through'),
+    mk('yield', 'Intact ncAA yield', B.ncaa, site, 'ncAA with an unchanged side chain ÷ every chain covering the site'),
+    mk('integ', 'Side-chain integrity', B.ncaa, B.ncaa + B.deg, 'unchanged ÷ (unchanged + side-chain reaction or degradation)')
+  ];
+  const rows = [
+    { label: 'ncAA incorporated', pct: B.ncaa, cls: 'good' },
+    { label: 'ncAA incorporated, side chain changed', pct: B.deg, cls: 'warn' },
+    ...Object.entries(B.mis).sort((a, b) => b[1] - a[1]).map(([a, v]) => ({ label: a.replace(/\+/g, ' + ') + ' misincorporated', pct: v, cls: 'bad' })),
+    { label: 'terminated at the ncAA codon', pct: B.trunc, cls: 'bad' },
+    { label: 'site removed by terminal truncation', pct: B.removed, cls: 'na' },
+    { label: 'unassigned / ambiguous', pct: B.unassigned, cls: 'na' }
+  ].filter(r => r.pct > 0.01);
+  // --- caveats ---
+  const W = [], seq = (opts.seq || '').toUpperCase(), sites = [];
+  for (let i = 0; i < seq.length; i++) if (seq[i] === 'X') sites.push(i);
+  const lastSite = sites.length ? sites[sites.length - 1] : -1;
+  const tag = /H{6,}/.exec(seq);
+  if (tag && lastSite >= 0 && tag.index > lastSite)
+    W.push({ k: 'tag', t: `The His-tag at residues ${tag.index + 1}–${tag.index + tag[0].length} sits after the ncAA codon, so a chain terminated at the codon carries no tag. If this sample was purified by IMAC, the terminated species was removed before the measurement and the suppression efficiency below is an artefact of the purification, not of the suppression. Measure it on the clarified lysate, or on a construct whose tag precedes the site.` });
+  const tSp = (opts.species || []).filter(s => s.ncaaState === 'truncated');
+  if (tSp.length) {
+    const lo = opts.massMin, hi = opts.massMax, inRange = tSp.filter(s => s.mass >= lo && s.mass <= hi);
+    if (!inRange.length) W.push({ k: 'range', t: `The terminated species (${tSp.map(s => Math.round(s.mass).toLocaleString()).join(', ')} Da) falls outside the deconvolution range ${Math.round(lo).toLocaleString()}–${Math.round(hi).toLocaleString()} Da, so no suppression efficiency can be measured from this run. Widen the mass range to cover it and deconvolve again.` });
+    const mzLo = opts.mzLo, mzHi = opts.mzHi, zMin = opts.zMin, zMax = opts.zMax;
+    if (inRange.length && mzLo > 0 && zMax >= zMin) {
+      const bad = inRange.filter(s => { for (let z = zMin; z <= zMax; z++) { const mz = (s.mass + z * 1.00728) / z; if (mz >= mzLo && mz <= mzHi) return false; } return true; });
+      if (bad.length) W.push({ k: 'z', t: `No charge state of the terminated species (${bad.map(s => Math.round(s.mass).toLocaleString()).join(', ')} Da) falls in the acquired m/z range ${Math.round(mzLo)}–${Math.round(mzHi)} at charges ${zMin}–${zMax}, so it cannot appear in the spectrum. Widen the charge range, or re-acquire over a lower m/z range.` });
+    }
+  } else if (sites.length) {
+    W.push({ k: 'notrunc', t: 'Termination at the ncAA codon was not modelled, so suppression efficiency cannot be measured. Switch on "Truncation at the ncAA site" in the sequence panel.' });
+  }
+  if (B.unassigned > 20) W.push({ k: 'unassigned', t: `${B.unassigned.toFixed(0)}% of the peak area has no confident assignment, so these ratios rest on ${(100 - B.unassigned).toFixed(0)}% of the sample. Treat them as a lower bound on what is really there.` });
+  if (B.removed > 5) W.push({ k: 'removed', t: `${B.removed.toFixed(0)}% of the area is chains truncated past the ncAA site, which carry no information about the codon. They are left out of every ratio above.` });
+  if (sites.length > 1) W.push({ k: 'multi', t: `${sites.length} ncAA sites: these figures are for all sites together, since a single intact mass cannot say which site is occupied unless the ncAAs differ in mass.` });
+  W.push({ k: 'resp', t: 'Every figure is an area ratio and assumes the species ionise equally. Truncated chains are shorter and often ionise differently, so suppression efficiency in particular is semi-quantitative.' });
+  return { metrics, rows, warnings: W, unassigned: B.unassigned, sites: sites.length };
+}
+
+if (typeof module !== 'undefined') module.exports = { fitGaussians, calibrateLinear, findLadders, libMerge, linkFeatures, envelopeCheck, median, meanSD, chargeMasses, rawResolution, fwhmAt, fitMono, composition, gceStats, makeZip };
