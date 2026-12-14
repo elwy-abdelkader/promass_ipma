@@ -376,6 +376,11 @@ tbody tr{cursor:pointer}
     <div class="kpis" id="gceKpis"></div>
     <div id="gceBars" class="comp"></div>
     <div id="gceWarn"></div>
+    <details id="gceRepDet"><summary>Reporting block for supplementary information</summary>
+      <p class="hint">Everything another laboratory needs to repeat this measurement and compare it with their own: the definitions used, each figure with the two areas it came from, every processing parameter, the software version and the checksum of the source file.</p>
+      <div class="tools"><button class="btn" id="gceRepCopy">Copy text</button><button class="btn" id="gceRepCopyJson">Copy JSON</button><button class="btn" id="gceRepSave">Download JSON</button></div>
+      <pre id="gceRepPre" class="mono"></pre>
+    </details>
   </section>
 
   <section class="panel" id="compPanel" hidden>
@@ -411,7 +416,7 @@ tbody tr{cursor:pointer}
 </footer>
 
 <script>
-const APP_VERSION = 'v1.12.0', APP_DATE = '2026-12-14', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
+const APP_VERSION = 'v1.13.0', APP_DATE = '2026-12-14', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
 document.getElementById('appVer').textContent = `Version ${APP_VERSION} (${APP_DATE})`;
 </script>
 <script id="coreScript">
@@ -784,9 +789,19 @@ function estimate(silent) {
 }
 function setStatus(t, warn) { const s = $('status'); s.textContent = t; s.className = 'note' + (warn ? ' w' : ''); }
 
+async function hashFile(f) {
+  // SHA-256 of the file as loaded, so a reported number can be tied to the exact bytes it came from
+  st.fileMeta = { name: f.name, size: f.size, sha256: null };
+  try {
+    if (f.size > 400e6 || !crypto.subtle) { st.fileMeta.sha256 = 'not computed'; return; }
+    const h = await crypto.subtle.digest('SHA-256', await f.arrayBuffer());
+    st.fileMeta.sha256 = [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join('');
+  } catch { st.fileMeta.sha256 = 'not computed'; }
+}
 $('file').addEventListener('change', async e => {
   const f = e.target.files[0]; if (!f) return;
   setStatus('Reading ' + f.name + '…');
+  hashFile(f);
   const head = new Uint8Array(await f.slice(0, 20).arrayBuffer());
   const isRaw = head[0] === 0x01 && head[1] === 0xa1 && head[2] === 0x46; // 0xa101 + "F" of UTF-16 "Finnigan"
   const isGz = head[0] === 0x1f && head[1] === 0x8b, txt = new TextDecoder('iso-8859-1').decode(head);
@@ -862,7 +877,7 @@ $('rtAvg').addEventListener('click', async () => {
     $('prog').style.width = '0%';
     const nm = `${rawState.file.name} · scans ${sc[0].scan}–${sc[sc.length - 1].scan} · RT ${sc[0].rt.toFixed(2)}–${sc[sc.length - 1].rt.toFixed(2)} min (${sc.length} averaged)`;
     loadData(sp, nm);
-    st.rtWarn = rtWindowCheck(sc);
+    st.rtWarn = rtWindowCheck(sc); st.nScans = sc.length; st.rtWin = [sc[0].rt, sc[sc.length - 1].rt]; st.scanWin = [sc[0].scan, sc[sc.length - 1].scan];
     setStatus(`Averaged ${sc.length} scans in ${Math.round(performance.now() - t0)} ms. ` + (st.rtWarn ? 'Warning: ' + st.rtWarn + ' ' : '') + $('status').textContent, !!st.rtWarn);
     if (st.rtWarn) $('dataInfo').innerHTML = esc($('dataInfo').textContent) + `<div class="warnbox">${esc(st.rtWarn)}</div>`;
   } catch (e) { setStatus(e.message || String(e), true); }
@@ -1505,6 +1520,62 @@ function renderZ() {
   $('zBody').innerHTML = q.zm.rows.slice().sort((a, b) => a.z - b.z).map(r => { const pm = per[r.z]; return `<tr class="${r.out ? 'out' : ''}"><td>${r.z}</td><td>${r.mz.toFixed(4)}</td><td>${fmt(r.mass, 2)}</td><td>${Number.isFinite(q.zm.mean) ? (r.mass - q.zm.mean >= 0 ? '+' : '') + (r.mass - q.zm.mean).toFixed(2) : '–'}</td><td>${(r.rel * 100).toFixed(0)}%</td><td>${pm ? (pm.ok ? fmt(pm.mono, 4) + (pm.out ? ' (outlier)' : '') : pm.resolved === false ? 'unresolved' : 'poor fit') : '–'}</td><td>${r.weak ? 'weak' : r.out ? 'outlier' : 'yes'}</td></tr>`; }).join('');
 }
 $('zCsv').addEventListener('click', () => { const q = st.peaks[st.sel]; if (!q) return; const per = q.monoFit ? Object.fromEntries(q.monoFit.per.map(p => [p.z, p])) : {}; const rows = [['z', 'mz_centroid', 'mass_Da', 'rel_intensity', 'used', 'mono_fit_Da', 'mono_fit_cosine']]; q.zm.rows.forEach(r => { const pm = per[r.z]; rows.push([r.z, r.mz.toFixed(5), r.mass.toFixed(3), r.rel.toFixed(4), r.weak ? 'weak' : r.out ? 'outlier' : 'yes', pm && pm.ok ? pm.mono.toFixed(5) : '', pm && pm.cos ? pm.cos.toFixed(4) : '']); }); const t = csv(rows); save(`${base()}_charge_states_peak${st.sel + 1}_${stamp()}.csv`, t, t); });
+// One block that carries everything another lab needs to repeat this measurement and compare it:
+// the definitions used, the numbers with their denominators, every processing parameter, the exact
+// software version and the checksum of the file. Scattered across the report this is unusable; as
+// one block it can be dropped into supplementary information and diffed against someone else's.
+function gceReportObject() {
+  const g = st.gce, p = st.params || {}, ui = readUI(), fm = st.fileMeta || {};
+  const seq = cleanSeq($('seq').value), ti = seqState.tags, sites = [];
+  for (let i = 0; i < seq.length; i++) if (seq[i] === 'X') sites.push(i + 1);
+  const o = {
+    standard: 'ProMass IPMA genetic code expansion report v1',
+    software: { name: 'ProMass IPMA', version: APP_VERSION, released: APP_DATE, url: 'https://elwy-abdelkader.github.io/promass_ipma/', deterministic: true },
+    generated: new Date().toISOString(),
+    source: { file: fm.name || null, bytes: fm.size || null, sha256: fm.sha256 || null,
+      retention_window_min: st.rtWin ? st.rtWin.map(v => +v.toFixed(3)) : null, scan_range: st.scanWin || null,
+      scans_averaged: st.nScans || null, mz_range: [+$('mzMin').value || null, +$('mzMax').value || null] },
+    construct: { length: seq.length || null, ncaa_sites: sites,
+      ncaa: (seqState.ncaa || []).map(n => ({ name: n.name, residue_mass_Da: +(n.mw - 18.015).toFixed(4) })),
+      affinity_tags: ti ? ti.tags.filter(t => t.k === 'affinity').map(t => ({ tag: t.n, residues: [t.start, t.end], captured_by: t.m })) : [],
+      cleavage_sites: ti ? ti.sites.map(c => ({ protease: c.n, cuts_after: c.cut, inside_tag: c.inTag ? c.inTag.n : null })) : [],
+      chromophore: $('chromType').value === 'none' ? null : $('chromType').value },
+    processing: { mass_range_Da: [p.massMin, p.massMax], mass_step_Da: p.massStep, charge_range: [p.zMin, p.zMax],
+      peak_fwhm_mz: p.fwhm, iterations: p.iters, charge_smoothing_beta: p.zSmooth, intensity_floor: p.thresh,
+      baseline_width: +$('base').value || 0, smoothing_fwhm: +$('smooth').value || 0,
+      peak_min_height_pct: +$('pThr').value || 0, assignment_tolerance_Da: ui.tol, modification_depth: ui.depth,
+      monoisotopic: !!ui.mono, calibration: cal.on ? { type: 'linear', intercept: cal.a, slope: cal.b } : null,
+      terminal_truncation_residues: +$('seqTerm').value || 0, truncation_at_ncaa_site: $('seqTrunc').checked,
+      misincorporation_tested: [...$('misAA').querySelectorAll('input:checked')].map(i => i.dataset.aa) },
+    definitions: g ? Object.fromEntries(g.metrics.map(m => [m.key, m.hint])) : null,
+    metrics: g ? Object.fromEntries(g.metrics.map(m => [m.key, { label: m.label, percent: m.value === null ? null : +m.value.toFixed(2), basis: m.basis }])) : null,
+    area_shares_pct: g ? Object.fromEntries(g.rows.map(r => [r.label, +r.pct.toFixed(2)])) : null,
+    unassigned_pct: g ? +g.unassigned.toFixed(2) : null,
+    caveats: g ? g.warnings.map(w => w.t) : [],
+    species_observed: (st.peaks || []).filter(q => q.mod && q.mod.seq).slice(0, 40).map(q => {
+      const m = q.mod, useMono = m.monoMatches && m.monoMatches.length, h = useMono ? m.monoMatches[0] : m.matches[0];
+      const tot = st.peaks.reduce((a, x) => a + x.area, 0) || 1;
+      return { mass_Da: +q.avg.toFixed(3), area_pct: +(q.area / tot * 100).toFixed(2),
+        assignment: h ? h.text : null, tier: h ? h.tier : 'unassigned', error_Da: h ? +h.err.toFixed(3) : null, p: h && h.p != null ? h.p : null };
+    })
+  };
+  return o;
+}
+function gceReportText() {
+  const o = gceReportObject(), L = [];
+  L.push(`Intact-mass measurement of genetic code expansion, reported to the ${o.standard}.`, '');
+  if (o.metrics && o.caveats.some(c => /artefact of the purification/.test(c))) L.push('NOTE: a caveat below states that this sample cannot give a valid suppression efficiency. Report that figure only with the caveat attached.', '');
+  L.push(`Software: ${o.software.name} ${o.software.version} (${o.software.released}), ${o.software.url}. The pipeline contains no random component, so the same file processed with the parameters below reproduces these numbers exactly.`);
+  L.push(`Source file: ${o.source.file || 'n/a'}${o.source.sha256 && o.source.sha256 !== 'not computed' ? `, SHA-256 ${o.source.sha256}` : ''}.${o.source.retention_window_min && o.source.retention_window_min[0] != null ? ` Retention window ${o.source.retention_window_min[0]}–${o.source.retention_window_min[1]} min${o.source.scans_averaged ? `, ${o.source.scans_averaged} scans averaged` : ''}.` : ''}`);
+  L.push(`Construct: ${o.construct.length} residues, ncAA site${o.construct.ncaa_sites.length === 1 ? '' : 's'} at ${o.construct.ncaa_sites.join(', ') || 'none'}${o.construct.ncaa.length ? `, ncAA ${o.construct.ncaa.map(n => `${n.name} (residue mass ${n.residue_mass_Da} Da)`).join(', ')}` : ''}.${o.construct.affinity_tags.length ? ` Affinity tag${o.construct.affinity_tags.length === 1 ? '' : 's'}: ${o.construct.affinity_tags.map(t => `${t.tag} at residues ${t.residues[0]}–${t.residues[1]} (${t.captured_by})`).join('; ')}.` : ' No affinity tag found.'}`);
+  const pr = o.processing;
+  L.push(`Processing: mass range ${pr.mass_range_Da[0]}–${pr.mass_range_Da[1]} Da at ${pr.mass_step_Da} Da, charges ${pr.charge_range[0]}–${pr.charge_range[1]}, peak width ${pr.peak_fwhm_mz} m/z, ${pr.iterations} iterations, charge smoothing ${pr.charge_smoothing_beta}, assignment tolerance ±${pr.assignment_tolerance_Da} Da at depth ${pr.modification_depth}${pr.monoisotopic ? ', monoisotopic' : ', average mass'}. Terminal truncation to ${pr.terminal_truncation_residues} residues; termination at the ncAA codon ${pr.truncation_at_ncaa_site ? 'modelled' : 'NOT modelled'}. Near-cognate residues tested: ${pr.misincorporation_tested.join(', ') || 'none'}.`, '');
+  if (o.metrics) { L.push('Measured values (each percentage is an area ratio; the definition and the two areas are given so the figure can be compared with one from another laboratory):');
+    for (const k of Object.keys(o.metrics)) { const m = o.metrics[k]; L.push(`  ${m.label}: ${m.percent === null ? 'not measurable' : m.percent + '%'} — ${o.definitions[k]}; ${m.basis}.`); }
+    L.push(`  Unassigned peak area: ${o.unassigned_pct}%.`, ''); }
+  if (o.caveats.length) { L.push('Caveats raised automatically by the software for this sample:'); o.caveats.forEach(c => L.push('  - ' + c)); }
+  return L.join('\n');
+}
 function renderSolver() {
   const g = siteSolver(st.peaks || [], { species: seqState.species, ncaa: seqState.ncaa, lib: ncaaList(),
     mods: MODS, tol: +$('modTol').value || 1, tentative: $('solvTent').checked, library: $('solvLib').checked, seq: cleanSeq($('seq').value) });
@@ -1534,9 +1605,16 @@ function renderGce() {
   $('gcePanel').hidden = false;
   $('gceKpis').innerHTML = g.metrics.map(m => `<div${m.value === null ? ' class="nm"' : ''}><b>${m.value === null ? 'n/a' : m.value.toFixed(1) + '%'}</b><span>${esc(m.label)}</span><span class="sub">${esc(m.hint)}<br>${esc(m.basis)}</span></div>`).join('');
   $('gceBars').innerHTML = `<div><h3>What happened at the ncAA codon (share of peak area)</h3>${g.rows.map(r => `<div class="bar2"><span>${esc(r.label)}</span><span class="t"><i class="${r.cls}" style="width:${Math.max(0.5, r.pct).toFixed(1)}%"></i></span><span class="v">${r.pct.toFixed(1)}%</span></div>`).join('')}</div>`;
+  if ($('gceRepDet').open) $('gceRepPre').textContent = gceReportText();
   $('gceWarn').innerHTML = g.warnings.map(w => `<p class="gceNote${['tag', 'range', 'z', 'notrunc'].includes(w.k) ? ' hard' : ''}">${esc(w.t)}</p>`).join('');
 }
 $('gceTent').addEventListener('change', renderGce);
+const gceRepCopy = async (t, btn) => { try { await navigator.clipboard.writeText(t); btn.textContent = 'Copied'; setTimeout(() => btn.textContent = btn.dataset.l, 1400); } catch { setStatus('Could not copy: select the text below instead.', true); } };
+for (const b of ['gceRepCopy', 'gceRepCopyJson', 'gceRepSave']) $(b).dataset.l = $(b).textContent;
+$('gceRepCopy').addEventListener('click', e => gceRepCopy(gceReportText(), e.target));
+$('gceRepCopyJson').addEventListener('click', e => gceRepCopy(JSON.stringify(gceReportObject(), null, 2), e.target));
+$('gceRepSave').addEventListener('click', () => { const t = JSON.stringify(gceReportObject(), null, 2); save(`${base()}_gce_report_${stamp()}.json`, t, t); });
+$('gceRepDet').addEventListener('toggle', () => { if ($('gceRepDet').open) $('gceRepPre').textContent = gceReportText(); });
 $('gceCsv').addEventListener('click', () => { const g = st.gce; if (!g) return;
   const rows = [['metric', 'percent']]; g.metrics.forEach(m => rows.push(['"' + m.label + '"', m.value === null ? '' : m.value.toFixed(2)]));
   rows.push([]); rows.push([['"category"'], '"percent_of_total_area"']); g.rows.forEach(r => rows.push(['"' + r.label + '"', r.pct.toFixed(2)]));
