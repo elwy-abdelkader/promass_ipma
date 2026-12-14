@@ -445,30 +445,60 @@ function siteSolver(peaks, opts = {}) {
   const ncaa = (opts.ncaa || []).filter(n => n && n.mw > 0);
   if (!main || !ncaa.length || !Number.isFinite(main.mass)) return null;
   const H2O = 18.015, tol = Math.max(0.05, +opts.tol || 1);
-  const lib = (opts.lib || []).map(([v, n]) => ({ res: +v - H2O, name: n })).filter(x => Number.isFinite(x.res));
-  const mods = (opts.mods || []).filter(m => m.cm && Number.isFinite(m.d));
-  const degs = [];
+  // Candidates are only what could chemically be there. The supplied ncAA is the one non-canonical
+  // residue in the medium, so the whole ncAA list is not a candidate set: a ribosome cannot install
+  // an amino acid the cell was never given. What can account for the mass is a canonical residue
+  // (near-cognate misincorporation), the ncAA with its side chain changed, or either of those plus a
+  // modification, adduct or sample-handling artefact anywhere on the chain. Library entries are
+  // searched only on request, as contamination or carryover, never as incorporation.
+  const mods = (opts.mods || []).filter(m => Number.isFinite(m.d) && !m.ns);
+  const seqAt = r => (opts.seq || '').replace(/X/g, r);
+  const modOK = (m, chain) => {
+    if (m.r && ![...m.r].some(a => chain.includes(a))) return false;
+    if (m.nt && chain[0] !== m.nt) return false;
+    if (m.tag && !chain.includes(m.tag)) return false;
+    return true;
+  };
+  const cands = [];
+  const push = (res, name, kind, tier) => { if (Number.isFinite(res)) cands.push({ res, name, kind, tier }); };
+  // tier 1 — what a genetic code expansion experiment actually produces
+  for (const [a, m] of Object.entries(typeof RES !== 'undefined' ? RES : {}))
+    push(m, `${a} — canonical residue (near-cognate misincorporation)`, 'canonical', 1);
   for (const n of ncaa) for (const g of (typeof ncaaDegradations === 'function' ? ncaaDegradations(n.name) : []))
-    degs.push({ res: n.mw - H2O + g.d, name: `${n.name} ${g.lab}` });
-  const cands = [
-    ...Object.entries(typeof RES !== 'undefined' ? RES : {}).map(([a, m]) => ({ res: m, name: `${a} (canonical ${a})`, kind: 'canonical' })),
-    ...lib.map(x => ({ ...x, kind: 'ncAA' })),
-    ...degs.map(x => ({ ...x, kind: 'degradation' })),
-    ...lib.flatMap(x => mods.map(m => ({ res: x.res + m.d, name: `${x.name} + ${m.n}`, kind: 'ncAA + modification' })))
-  ];
+    push(n.mw - H2O + g.d, `${n.name} ${g.lab}`, 'ncAA side-chain change', 1);
+  // tiers 2 and 3 — the same, plus one modification, adduct or artefact anywhere on the chain
+  for (const m of mods) {
+    const tier = m.cm ? 2 : 3;
+    for (const [a, r] of Object.entries(typeof RES !== 'undefined' ? RES : {}))
+      if (modOK(m, seqAt(a))) push(r + m.d, `${a} + ${m.n}`, 'canonical + modification', tier);
+    for (const n of ncaa) {
+      const chain = seqAt('X');
+      if (!modOK(m, chain)) continue;
+      push(n.mw - H2O + m.d, `${n.name} + ${m.n}`, 'ncAA + modification', tier);
+      for (const g of (typeof ncaaDegradations === 'function' ? ncaaDegradations(n.name) : []))
+        push(n.mw - H2O + g.d + m.d, `${n.name} ${g.lab} + ${m.n}`, 'ncAA side-chain change + modification', tier);
+    }
+  }
+  // opt-in only: other ncAAs cannot be incorporated, but can reach the sample as contamination or
+  // carryover from another preparation on the same instrument
+  if (opts.library) for (const [v, n] of (opts.lib || []))
+    push(+v - H2O, `${n} — contamination / carryover only`, 'other ncAA', 4);
   // candidates that coincide in mass are one candidate, not several: listing 4-AzaTrp and 5-AzaTrp
   // separately would crowd out real alternatives and overstate how many things match
   cands.sort((a, b) => a.res - b.res);
   const grp = [];
   for (const c of cands) {
     const g = grp[grp.length - 1];
-    if (g && Math.abs(g.res - c.res) < 0.004) { if (g.names.length < 3) g.names.push(c.name); else g.more++; continue; }
-    grp.push({ res: c.res, names: [c.name], more: 0, kind: c.kind });
+    if (g && Math.abs(g.res - c.res) < 0.004) { if (g.names.length < 3) g.names.push(c.name); else g.more++; g.tier = Math.min(g.tier, c.tier); continue; }
+    grp.push({ res: c.res, names: [c.name], more: 0, kind: c.kind, tier: c.tier });
   }
   for (const g of grp) g.name = g.names.join(' / ') + (g.more ? ` (+${g.more} more of the same mass)` : '');
   // how many of these would fall within the tolerance of ANY residue mass purely by chance
   const lo = grp[0] ? grp[0].res : 0, hi = grp.length ? grp[grp.length - 1].res : 0;
-  const chance = hi > lo ? grp.length * 2 * tol / (hi - lo) : 0;
+  const span = hi - lo, chanceOf = n => span > 0 ? n * 2 * tol / span : 0;
+  const chance = chanceOf(grp.length);
+  const tiers = [1, 2, 3, 4].map(t => ({ tier: t, n: grp.filter(g => g.tier === t).length })).filter(t => t.n)
+    .map(t => ({ ...t, chance: chanceOf(t.n) }));
   const out = [];
   for (let i = 0; i < peaks.length; i++) {
     const q = peaks[i];
@@ -488,14 +518,20 @@ function siteSolver(peaks, opts = {}) {
           ? 'Lighter than any residue: this peak is not the expected chain with a different residue here — look at truncation, a fragment, or a different backbone.'
           : 'Heavier than any single residue: a modification elsewhere on the chain, a conjugate, or a different backbone is more likely than one unusual residue here.';
       } else {
-        row.hits = grp.map(c => ({ ...c, d: implied - c.res })).sort((a, b) => Math.abs(a.d) - Math.abs(b.d)).slice(0, 6);
+        // best two from each plausibility tier, so a strong near-cognate match is never buried
+        // under a closer but far less likely residue-plus-rare-modification coincidence
+        const scored = grp.map(c => ({ ...c, d: implied - c.res })).sort((a, b) => Math.abs(a.d) - Math.abs(b.d));
+        // within each tier: the matches inside the tolerance, or else the closest one, provided it is
+        // near enough to be worth printing at all
+        row.hits = [1, 2, 3, 4].flatMap(t => { const h = scored.filter(x => x.tier === t); const near = h.filter(x => Math.abs(x.d) <= tol);
+          return near.length ? near.slice(0, 2) : (h[0] && Math.abs(h[0].d) <= 5 * tol ? [h[0]] : []); });
         row.within = row.hits.filter(h => Math.abs(h.d) <= tol).length;
-        if (!row.within) row.note = `Nothing in the library is within ${tol} Da of this residue mass. If the chain really is the expected product, the residue here is not a known ncAA, a canonical amino acid, or either plus a common adduct.`;
+        if (!row.within) row.note = `No candidate is within ${tol} Da of this residue mass. If the chain really is the expected product, what sits here is not a canonical residue, the supplied ncAA with a changed side chain, or either of those plus one modification or adduct.`;
       }
       out.push(row);
     }
   }
-  return out.length ? { rows: out, tol, nCand: grp.length, chance } : null;
+  return out.length ? { rows: out, tol, nCand: grp.length, chance, tiers } : null;
 }
 
 if (typeof module !== 'undefined') module.exports = { fitGaussians, calibrateLinear, findLadders, libMerge, linkFeatures, envelopeCheck, median, meanSD, chargeMasses, rawResolution, fwhmAt, fitMono, composition, gceStats, siteSolver, makeZip };

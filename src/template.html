@@ -233,7 +233,7 @@ tr.main td{background:var(--mist);font-weight:600}
 .kpis .sub{font-size:11.5px;line-height:1.35;max-width:22em;color:var(--mut);margin-top:2px}
 #gceKpis{align-items:flex-start}
 th.l{text-align:left}
-#solvBody .ok{color:var(--acc);font-weight:600}#solvBody .mut{color:var(--mut)}#solvBody td:last-child{text-align:left;white-space:normal;line-height:1.45}
+#solvBody .ok{color:var(--acc)}#solvBody i{font-style:normal;font-size:11px;color:var(--mut);border:1px solid var(--line);border-radius:4px;padding:0 4px;margin-left:4px}#solvBody i.t1{border-color:var(--acc);color:var(--acc)}#solvBody .mut{color:var(--mut)}#solvBody td:last-child{text-align:left;white-space:normal;line-height:1.45}
 #batchBody td:first-child,#batchBody td:nth-child(8),#batchBody td:nth-child(9){text-align:left;white-space:normal}
 #batchBody tr{cursor:pointer}
 tr.out td{color:var(--mut);text-decoration:line-through}
@@ -357,10 +357,10 @@ tbody tr{cursor:pointer}
   </section>
 
   <section class="panel" id="solvPanel" hidden>
-    <div class="ph"><h2>Unknown residue at the ncAA site</h2><div class="tools"><label class="chk" style="margin:0"><input type="checkbox" id="solvTent" checked> Include tentative peaks</label><button class="btn" id="solvCsv">CSV</button></div></div>
+    <div class="ph"><h2>Unknown residue at the ncAA site</h2><div class="tools"><label class="chk" style="margin:0"><input type="checkbox" id="solvTent" checked> Include tentative peaks</label><label class="chk" style="margin:0"><input type="checkbox" id="solvLib"> Also search the ncAA list (contamination only)</label><button class="btn" id="solvCsv">CSV</button></div></div>
     <p class="hint" id="solvInfo"></p>
     <div class="scroll"><table><thead><tr><th>Peak</th><th>Mass (Da)</th><th>Area %</th><th>Site</th><th>Implied residue (Da)</th><th class="l">Closest candidates (Δ Da)</th></tr></thead><tbody id="solvBody"></tbody></table></div>
-    <p class="hint">The implied residue mass is the observed mass minus the expected chain without its ncAA residue, so it is meaningful only if the backbone really is the expected product: a truncated, cleaved or multimeric chain will give a residue mass that means nothing. Candidates are the 20 canonical residues, every entry in the ncAA list, the chosen ncAA's side-chain degradation products, and each library entry plus one common modification. A match is a mass coincidence and not an identification; confirm by MS/MS or by a construct that cannot contain the candidate.</p>
+    <p class="hint">The implied residue mass is the observed mass minus the expected chain without its ncAA residue, so it is meaningful only if the backbone really is the expected product: a truncated, cleaved or multimeric chain will give a residue mass that means nothing. Candidates are restricted to what the experiment can actually produce: a canonical residue from near-cognate misincorporation, the supplied ncAA with its side chain changed, and either of those plus one modification, adduct or sample-handling artefact somewhere on the chain, with each modification's own residue, N-terminus and tag requirements enforced against this sequence. The rest of the ncAA list is not searched unless you ask, because an amino acid that was never in the medium cannot be incorporated; when switched on it is reported as contamination or carryover, not as incorporation. A match is a mass coincidence and not an identification; confirm by MS/MS or by a construct that cannot contain the candidate.</p>
   </section>
 
   <section class="panel" id="gcePanel" hidden>
@@ -403,7 +403,7 @@ tbody tr{cursor:pointer}
 </footer>
 
 <script>
-const APP_VERSION = 'v1.10.0', APP_DATE = '2026-12-14', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
+const APP_VERSION = 'v1.11.0', APP_DATE = '2026-12-14', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
 document.getElementById('appVer').textContent = `Version ${APP_VERSION} (${APP_DATE})`;
 </script>
 <script id="coreScript">
@@ -1462,14 +1462,17 @@ function renderZ() {
 $('zCsv').addEventListener('click', () => { const q = st.peaks[st.sel]; if (!q) return; const per = q.monoFit ? Object.fromEntries(q.monoFit.per.map(p => [p.z, p])) : {}; const rows = [['z', 'mz_centroid', 'mass_Da', 'rel_intensity', 'used', 'mono_fit_Da', 'mono_fit_cosine']]; q.zm.rows.forEach(r => { const pm = per[r.z]; rows.push([r.z, r.mz.toFixed(5), r.mass.toFixed(3), r.rel.toFixed(4), r.weak ? 'weak' : r.out ? 'outlier' : 'yes', pm && pm.ok ? pm.mono.toFixed(5) : '', pm && pm.cos ? pm.cos.toFixed(4) : '']); }); const t = csv(rows); save(`${base()}_charge_states_peak${st.sel + 1}_${stamp()}.csv`, t, t); });
 function renderSolver() {
   const g = siteSolver(st.peaks || [], { species: seqState.species, ncaa: seqState.ncaa, lib: ncaaList(),
-    mods: MODS, tol: +$('modTol').value || 1, tentative: $('solvTent').checked });
+    mods: MODS, tol: +$('modTol').value || 1, tentative: $('solvTent').checked, library: $('solvLib').checked, seq: cleanSeq($('seq').value) });
   st.solv = g;
   if (!g) { $('solvPanel').hidden = true; return; }
   $('solvPanel').hidden = false;
-  $('solvInfo').innerHTML = `${g.rows.length} peak${g.rows.length === 1 ? '' : ' / site combination'}s without a confident assignment, searched against ${g.nCand.toLocaleString()} candidate residue masses at ±${g.tol} Da. <b>About ${g.chance.toFixed(1)} of them fall within that tolerance of any given mass by chance alone</b>, so treat a lone match as a coincidence unless it is far closer than ${g.tol} Da and the chemistry makes sense.`;
-  $('solvBody').innerHTML = g.rows.map(r => `<tr><td>${r.peak}</td><td>${fmt(r.mass, 2)}</td><td>${(r.area / (st.peaks.reduce((a, q) => a + q.area, 0) || 1) * 100).toFixed(1)}</td><td>${r.site || '—'}</td><td><b>${fmt(r.implied, 3)}</b></td><td class="l">${r.hits.length ? r.hits.map(h => `<span class="${Math.abs(h.d) <= g.tol ? 'ok' : 'mut'}">${esc(h.name)} (${h.d >= 0 ? '+' : ''}${h.d.toFixed(3)})</span>`).join('<br>') : ''}${r.note ? `<span class="mut">${esc(r.note)}</span>` : ''}</td></tr>`).join('');
+  const TIER = { 1: 'a canonical residue or an ncAA side-chain change', 2: 'either, plus a common modification or adduct', 3: 'either, plus a rare modification', 4: 'another ncAA (contamination or carryover)' };
+  $('solvInfo').innerHTML = `${g.rows.length} peak${g.rows.length === 1 ? '' : ' / site combination'}s without a confident assignment, searched against ${g.nCand.toLocaleString()} candidate residue masses at ±${g.tol} Da. Candidates are grouped by how plausible they are, and each group carries the number of its members expected within ±${g.tol} Da of any given mass <b>by chance alone</b>:<br>` +
+    g.tiers.map(t => `tier ${t.tier} — ${TIER[t.tier]}: ${t.n} candidates, ${t.chance.toFixed(2)} expected by chance`).join('<br>') +
+    `<br>A tier-1 match well inside ${g.tol} Da is worth following up. A tier-3 match is almost certainly a coincidence.`;
+  $('solvBody').innerHTML = g.rows.map(r => `<tr><td>${r.peak}</td><td>${fmt(r.mass, 2)}</td><td>${(r.area / (st.peaks.reduce((a, q) => a + q.area, 0) || 1) * 100).toFixed(1)}</td><td>${r.site || '—'}</td><td><b>${fmt(r.implied, 3)}</b></td><td class="l">${r.hits.length ? r.hits.map(h => `<span class="${Math.abs(h.d) <= g.tol ? 'ok' : 'mut'}">${esc(h.name)} <b>(${h.d >= 0 ? '+' : ''}${h.d.toFixed(3)})</b> <i class="t${h.tier}">tier ${h.tier}</i></span>`).join('<br>') : ''}${r.note ? `<div class="mut" style="margin-top:4px">${esc(r.note)}</div>` : ''}</td></tr>`).join('');
 }
-$('solvTent').addEventListener('change', renderSolver);
+for (const id of ['solvTent', 'solvLib']) $(id).addEventListener('change', renderSolver);
 $('solvCsv').addEventListener('click', () => { const g = st.solv; if (!g) return;
   const rows = [['peak', 'mass_Da', 'site', 'implied_residue_Da', 'candidate', 'kind', 'delta_Da', 'note']];
   g.rows.forEach(r => { if (!r.hits.length) rows.push([r.peak, r.mass.toFixed(3), r.site || '', r.implied.toFixed(3), '', '', '', '"' + r.note + '"']);
