@@ -232,6 +232,8 @@ tr.main td{background:var(--mist);font-weight:600}
 .kpis .nm b{color:var(--mut);font-size:22px}
 .kpis .sub{font-size:11.5px;line-height:1.35;max-width:22em;color:var(--mut);margin-top:2px}
 #gceKpis{align-items:flex-start}
+th.l{text-align:left}
+#solvBody .ok{color:var(--acc);font-weight:600}#solvBody .mut{color:var(--mut)}#solvBody td:last-child{text-align:left;white-space:normal;line-height:1.45}
 #batchBody td:first-child,#batchBody td:nth-child(8),#batchBody td:nth-child(9){text-align:left;white-space:normal}
 #batchBody tr{cursor:pointer}
 tr.out td{color:var(--mut);text-decoration:line-through}
@@ -354,6 +356,13 @@ tbody tr{cursor:pointer}
     </details>
   </section>
 
+  <section class="panel" id="solvPanel" hidden>
+    <div class="ph"><h2>Unknown residue at the ncAA site</h2><div class="tools"><label class="chk" style="margin:0"><input type="checkbox" id="solvTent" checked> Include tentative peaks</label><button class="btn" id="solvCsv">CSV</button></div></div>
+    <p class="hint" id="solvInfo"></p>
+    <div class="scroll"><table><thead><tr><th>Peak</th><th>Mass (Da)</th><th>Area %</th><th>Site</th><th>Implied residue (Da)</th><th class="l">Closest candidates (Δ Da)</th></tr></thead><tbody id="solvBody"></tbody></table></div>
+    <p class="hint">The implied residue mass is the observed mass minus the expected chain without its ncAA residue, so it is meaningful only if the backbone really is the expected product: a truncated, cleaved or multimeric chain will give a residue mass that means nothing. Candidates are the 20 canonical residues, every entry in the ncAA list, the chosen ncAA's side-chain degradation products, and each library entry plus one common modification. A match is a mass coincidence and not an identification; confirm by MS/MS or by a construct that cannot contain the candidate.</p>
+  </section>
+
   <section class="panel" id="gcePanel" hidden>
     <div class="ph"><h2>Genetic code expansion</h2><div class="tools"><label class="chk" style="margin:0"><input type="checkbox" id="gceTent"> Include tentative</label><button class="btn" id="gceCsv">CSV</button></div></div>
     <div class="kpis" id="gceKpis"></div>
@@ -394,7 +403,7 @@ tbody tr{cursor:pointer}
 </footer>
 
 <script>
-const APP_VERSION = 'v1.9.0', APP_DATE = '2026-12-14', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
+const APP_VERSION = 'v1.10.0', APP_DATE = '2026-12-14', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
 document.getElementById('appVer').textContent = `Version ${APP_VERSION} (${APP_DATE})`;
 </script>
 <script id="coreScript">
@@ -997,7 +1006,7 @@ $('runBtn').addEventListener('click', runDeconv);
 $('stopBtn').addEventListener('click', () => { st.stop = true; });
 
 // ---------- sequence → expected species ----------
-const seqState = { species: [], sites: [], showAll: false, err: '' };
+const seqState = { species: [], sites: [], ncaa: [], showAll: false, err: '' };
 $('misAA').innerHTML = [['Q', 'Gln'], ['Y', 'Tyr'], ['F', 'Phe'], ['W', 'Trp'], ['K', 'Lys']].map(([a, n]) => `<label class="chk"><input type="checkbox" data-aa="${a}" ${'QYF'.includes(a) ? 'checked' : ''}> ${a} (${n})</label>`).join('');
 // chromophore pseudo-entries are left out: chromophore maturation has its own option (section 0)
 function ncaaList() {
@@ -1053,6 +1062,7 @@ function updateSeq() {
   const bad = checkSeq(seq);
   if (bad) { seqState.err = `Unknown residue "${bad.a}" at position ${bad.pos}.`; $('seqInfo').textContent = seqState.err; $('spPanel').hidden = true; reassign(); return; }
   const ncaa = [...$('ncaaSites').querySelectorAll('select')].map(s => { if (!s.value) return null; const [v, ...n] = s.value.split('|'); const name = n.join('|'); return { mw: +v, name, f: ncaaResidueFormula(name) }; });
+  seqState.ncaa = ncaa.filter(Boolean);
   const ct = $('chromType').value; $('chromCustomL').hidden = ct !== 'custom'; $('chromFragL').hidden = ct !== 'red';
   const opt = { met: $('seqMet').value, ss: $('seqSS').value, protease: $('seqProt').value, trunc: $('seqTrunc').checked, termTrunc: +$('seqTerm').value || 0, mis: [...$('misAA').querySelectorAll('input:checked')].map(i => i.dataset.aa), ncaa, chrom: { type: ct, pos: +$('chromPos').value || 0, custom: $('chromCustom').value.trim(), frag: $('chromFrag').checked } };
   const plain = seq.replace(/X/g, '');
@@ -1226,7 +1236,7 @@ function pick() {
   const out = analysePeaks(st.res, st.pre, st.params, st.raw, readUI());
   st.peaks = out.peaks; st.monoNote = out.note;
   st.sel = st.peaks.length ? st.peaks.reduce((bi, q, i, a) => q.height > a[bi].height ? i : bi, 0) : -1;
-  renderTable(); renderKpis(); renderZ(); renderEnv(); renderComp(); renderGce(); renderCmp(); renderSpecies(); renderLadders(); renderIso();
+  renderTable(); renderKpis(); renderZ(); renderEnv(); renderComp(); renderGce(); renderSolver(); renderCmp(); renderSpecies(); renderLadders(); renderIso();
 }
 function renderLadders() {
   const L = st.ladder; $('ladPanel').hidden = !st.res;
@@ -1411,7 +1421,7 @@ function modText(md) {
   return md.matches.map(h => fmtH(h, false)).join('; ');
 }
 function shortMod(md) { const h = (md.monoMatches && md.monoMatches[0]) || md.matches[0]; return h ? h.short || '' : ''; }
-function reassign() { if (!st.res) return; const ui = readUI(); annotate(st.peaks, ui); envAll(st.peaks, ui, st.raw); renderEnv(); renderTable(); drawMass(true); renderKpis(); renderComp(); renderGce(); renderSpecies(); }
+function reassign() { if (!st.res) return; const ui = readUI(); annotate(st.peaks, ui); envAll(st.peaks, ui, st.raw); renderEnv(); renderTable(); drawMass(true); renderKpis(); renderComp(); renderGce(); renderSolver(); renderSpecies(); }
 for (const id of ['modOn', 'seqAnnot', 'modRef', 'modTol', 'modDepth', 'modTop', 'modCustom', 'modAnnot', 'monoTol']) $(id).addEventListener('change', reassign);
 $('modCats').addEventListener('change', reassign);
 for (const id of ['monoOn', 'monoAn']) $(id).addEventListener('change', () => { if (st.res) { pick(); drawMass(true); drawMz(true); setStatus(st.monoNote || 'Monoisotopic mode off.'); } });
@@ -1450,6 +1460,22 @@ function renderZ() {
   $('zBody').innerHTML = q.zm.rows.slice().sort((a, b) => a.z - b.z).map(r => { const pm = per[r.z]; return `<tr class="${r.out ? 'out' : ''}"><td>${r.z}</td><td>${r.mz.toFixed(4)}</td><td>${fmt(r.mass, 2)}</td><td>${Number.isFinite(q.zm.mean) ? (r.mass - q.zm.mean >= 0 ? '+' : '') + (r.mass - q.zm.mean).toFixed(2) : '–'}</td><td>${(r.rel * 100).toFixed(0)}%</td><td>${pm ? (pm.ok ? fmt(pm.mono, 4) + (pm.out ? ' (outlier)' : '') : pm.resolved === false ? 'unresolved' : 'poor fit') : '–'}</td><td>${r.weak ? 'weak' : r.out ? 'outlier' : 'yes'}</td></tr>`; }).join('');
 }
 $('zCsv').addEventListener('click', () => { const q = st.peaks[st.sel]; if (!q) return; const per = q.monoFit ? Object.fromEntries(q.monoFit.per.map(p => [p.z, p])) : {}; const rows = [['z', 'mz_centroid', 'mass_Da', 'rel_intensity', 'used', 'mono_fit_Da', 'mono_fit_cosine']]; q.zm.rows.forEach(r => { const pm = per[r.z]; rows.push([r.z, r.mz.toFixed(5), r.mass.toFixed(3), r.rel.toFixed(4), r.weak ? 'weak' : r.out ? 'outlier' : 'yes', pm && pm.ok ? pm.mono.toFixed(5) : '', pm && pm.cos ? pm.cos.toFixed(4) : '']); }); const t = csv(rows); save(`${base()}_charge_states_peak${st.sel + 1}_${stamp()}.csv`, t, t); });
+function renderSolver() {
+  const g = siteSolver(st.peaks || [], { species: seqState.species, ncaa: seqState.ncaa, lib: ncaaList(),
+    mods: MODS, tol: +$('modTol').value || 1, tentative: $('solvTent').checked });
+  st.solv = g;
+  if (!g) { $('solvPanel').hidden = true; return; }
+  $('solvPanel').hidden = false;
+  $('solvInfo').innerHTML = `${g.rows.length} peak${g.rows.length === 1 ? '' : ' / site combination'}s without a confident assignment, searched against ${g.nCand.toLocaleString()} candidate residue masses at ±${g.tol} Da. <b>About ${g.chance.toFixed(1)} of them fall within that tolerance of any given mass by chance alone</b>, so treat a lone match as a coincidence unless it is far closer than ${g.tol} Da and the chemistry makes sense.`;
+  $('solvBody').innerHTML = g.rows.map(r => `<tr><td>${r.peak}</td><td>${fmt(r.mass, 2)}</td><td>${(r.area / (st.peaks.reduce((a, q) => a + q.area, 0) || 1) * 100).toFixed(1)}</td><td>${r.site || '—'}</td><td><b>${fmt(r.implied, 3)}</b></td><td class="l">${r.hits.length ? r.hits.map(h => `<span class="${Math.abs(h.d) <= g.tol ? 'ok' : 'mut'}">${esc(h.name)} (${h.d >= 0 ? '+' : ''}${h.d.toFixed(3)})</span>`).join('<br>') : ''}${r.note ? `<span class="mut">${esc(r.note)}</span>` : ''}</td></tr>`).join('');
+}
+$('solvTent').addEventListener('change', renderSolver);
+$('solvCsv').addEventListener('click', () => { const g = st.solv; if (!g) return;
+  const rows = [['peak', 'mass_Da', 'site', 'implied_residue_Da', 'candidate', 'kind', 'delta_Da', 'note']];
+  g.rows.forEach(r => { if (!r.hits.length) rows.push([r.peak, r.mass.toFixed(3), r.site || '', r.implied.toFixed(3), '', '', '', '"' + r.note + '"']);
+    r.hits.forEach(h => rows.push([r.peak, r.mass.toFixed(3), r.site || '', r.implied.toFixed(3), '"' + h.name + '"', h.kind, h.d.toFixed(3), '"' + r.note + '"'])); });
+  const t = csv(rows); save(`${base()}_site_solver_${stamp()}.csv`, t, t); });
+
 function renderGce() {
   const g = gceStats(st.peaks, { tentative: $('gceTent').checked, seq: ($('seq').value || '').replace(/[^A-Za-z]/g, ''),
     species: seqState.species, massMin: st.params ? st.params.massMin : 0, massMax: st.params ? st.params.massMax : 0,
@@ -1640,6 +1666,7 @@ function buildReport() {
   rows.push(`<h2>Peaks</h2><table><tr><th>#</th><th>Average (Da)</th><th>± SD (n)</th><th>Mono (Da)</th><th>Area %</th><th>Charges</th><th class="l">Assignment</th></tr>${P.map((p, i) => `<tr><td>${i + 1}</td><td>${fmt(p.avg, 2)}</td><td>${sdTxt(p)}</td><td>${Number.isFinite(p.mono) ? fmt(p.mono, 4) : '–'}</td><td>${p.pct.toFixed(1)}</td><td>${e(p.zText)}</td><td class="l">${p.mod ? e(modText(p.mod)) : '–'}${p.flag ? '<br><span class="mut">' + e(p.flag) + '</span>' : ''}</td></tr>`).join('')}</table>`);
   if (st.gfit) rows.push(`<h2>Gaussian fit (${fmt(st.gfit.range[0], 0)}–${fmt(st.gfit.range[1], 0)} Da)</h2><table><tr><th>#</th><th>Centre (Da)</th><th>± SE (formal)</th><th>FWHM (Da)</th><th>Area (%)</th></tr>${st.gfit.comps.map((c, i) => `<tr><td>${i + 1}</td><td>${fmt(c.mu, 2)}</td><td>${Number.isFinite(c.muSE) ? c.muSE.toFixed(2) : '–'}</td><td>${c.fwhm.toFixed(2)}</td><td>${c.pct.toFixed(1)}</td></tr>`).join('')}</table><div class="mut">${st.gfit.shared ? 'Shared width' : 'Independent widths'}; R² ${st.gfit.r2.toFixed(4)}. Area % is within the fitted range.</div>`);
   if (st.ladder) rows.push(`<h2>Adduct ladders</h2>${st.ladder.steps.length ? `<table><tr><th>Step Δ (Da)</th><th>Lighter peaks linked</th><th class="l">Pairs</th><th class="l">Matches</th></tr>${st.ladder.steps.map(t => `<tr><td>${t.d >= 0 ? '+' : ''}${t.d.toFixed(2)}</td><td>${t.n}${t.chain ? ' (chain)' : ''}</td><td class="l">${t.pairs.slice(0, 8).map(([a, b]) => `${a + 1}→${b + 1}`).join(', ')}</td><td class="l">${e(t.name || 'unknown')}</td></tr>`).join('')}</table>` : '<div>No recurring mass difference between peaks.</div>'}`);
+  if (st.solv) rows.push(`<h2>Unknown residue at the ncAA site</h2><p class="mut">${e(`Searched against ${st.solv.nCand} candidate residue masses at ±${st.solv.tol} Da; about ${st.solv.chance.toFixed(1)} fall within that tolerance of any given mass by chance alone. The implied residue mass assumes the backbone is the expected product.`)}</p><table><tr><th>Peak</th><th>Mass (Da)</th><th>Site</th><th>Implied residue (Da)</th><th class="l">Closest candidates (Δ Da)</th></tr>${st.solv.rows.map(r => `<tr><td>${r.peak}</td><td>${fmt(r.mass, 2)}</td><td>${r.site || '—'}</td><td>${fmt(r.implied, 3)}</td><td class="l">${r.hits.map(h => `${e(h.name)} (${h.d >= 0 ? '+' : ''}${h.d.toFixed(3)})`).join('<br>')}${r.note ? `<span class="mut">${e(r.note)}</span>` : ''}</td></tr>`).join('')}</table>`);
   if (st.gce) rows.push(`<h2>Genetic code expansion</h2><table><tr><th class="l">Measure</th><th>Value</th><th class="l">Definition</th></tr>${st.gce.metrics.map(m => `<tr><td class="l">${e(m.label)}</td><td>${m.value === null ? 'n/a' : m.value.toFixed(1) + '%'}</td><td class="l">${e(m.hint)} — ${e(m.basis)}</td></tr>`).join('')}</table><div style="margin-top:8px">${st.gce.rows.map(r => `<div class="bar"><span>${e(r.label)}</span><span><i style="width:${r.pct.toFixed(1)}%"></i></span><span>${r.pct.toFixed(1)}%</span></div>`).join('')}</div>${st.gce.warnings.map(w => `<p class="mut">${e(w.t)}</p>`).join('')}`);
   if (st.comp && st.comp.length) rows.push(`<h2>Composition (from peak areas)</h2>${st.comp.map(g => `<div><b>${e(g.title)}</b>${g.rows.map(r => `<div class="bar"><span>${e(r.label)}</span><span><i style="width:${r.pct.toFixed(1)}%"></i></span><span>${r.pct.toFixed(1)}%</span></div>`).join('')}</div>`).join('')}<div class="mut">Assumes equal ionisation and detection of all species (semi-quantitative). Counts ${$('compTent').checked ? 'confident and tentative' : 'only confident'} assignments; harmonic artefacts excluded from the total.</div>`);
   if (q && q.zm && q.zm.rows.length) rows.push(`<h2>Charge-state masses (peak ${st.sel + 1})</h2><table><tr><th>z</th><th>m/z centroid</th><th>Mass (Da)</th><th>Rel. intensity</th><th>Used</th></tr>${q.zm.rows.slice().sort((a, b) => a.z - b.z).map(r => `<tr><td>${r.z}</td><td>${r.mz.toFixed(4)}</td><td>${fmt(r.mass, 2)}</td><td>${(r.rel * 100).toFixed(0)}%</td><td>${r.weak ? 'weak' : r.out ? 'outlier' : 'yes'}</td></tr>`).join('')}</table>`);

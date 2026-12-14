@@ -434,4 +434,68 @@ function gceStats(peaks, opts = {}) {
   return { metrics, rows, warnings: W, unassigned: B.unassigned, sites: sites.length };
 }
 
-if (typeof module !== 'undefined') module.exports = { fitGaussians, calibrateLinear, findLadders, libMerge, linkFeatures, envelopeCheck, median, meanSD, chargeMasses, rawResolution, fwhmAt, fitMono, composition, gceStats, makeZip };
+// ---------- Unknown residue at the ncAA site ----------
+// A peak that will not assign is often the expected chain carrying something unexpected at the ncAA
+// position. Subtracting the rest of the chain gives the mass of whatever sits there; that residue
+// mass is then searched against every canonical residue, the whole ncAA library, the chosen ncAA's
+// degradation products, and each library entry plus one common modification. The implied mass is
+// reported whether or not anything matches: it is the number the user actually needs.
+function siteSolver(peaks, opts = {}) {
+  const main = (opts.species || []).find(s => s.main) || (opts.species || [])[0];
+  const ncaa = (opts.ncaa || []).filter(n => n && n.mw > 0);
+  if (!main || !ncaa.length || !Number.isFinite(main.mass)) return null;
+  const H2O = 18.015, tol = Math.max(0.05, +opts.tol || 1);
+  const lib = (opts.lib || []).map(([v, n]) => ({ res: +v - H2O, name: n })).filter(x => Number.isFinite(x.res));
+  const mods = (opts.mods || []).filter(m => m.cm && Number.isFinite(m.d));
+  const degs = [];
+  for (const n of ncaa) for (const g of (typeof ncaaDegradations === 'function' ? ncaaDegradations(n.name) : []))
+    degs.push({ res: n.mw - H2O + g.d, name: `${n.name} ${g.lab}` });
+  const cands = [
+    ...Object.entries(typeof RES !== 'undefined' ? RES : {}).map(([a, m]) => ({ res: m, name: `${a} (canonical ${a})`, kind: 'canonical' })),
+    ...lib.map(x => ({ ...x, kind: 'ncAA' })),
+    ...degs.map(x => ({ ...x, kind: 'degradation' })),
+    ...lib.flatMap(x => mods.map(m => ({ res: x.res + m.d, name: `${x.name} + ${m.n}`, kind: 'ncAA + modification' })))
+  ];
+  // candidates that coincide in mass are one candidate, not several: listing 4-AzaTrp and 5-AzaTrp
+  // separately would crowd out real alternatives and overstate how many things match
+  cands.sort((a, b) => a.res - b.res);
+  const grp = [];
+  for (const c of cands) {
+    const g = grp[grp.length - 1];
+    if (g && Math.abs(g.res - c.res) < 0.004) { if (g.names.length < 3) g.names.push(c.name); else g.more++; continue; }
+    grp.push({ res: c.res, names: [c.name], more: 0, kind: c.kind });
+  }
+  for (const g of grp) g.name = g.names.join(' / ') + (g.more ? ` (+${g.more} more of the same mass)` : '');
+  // how many of these would fall within the tolerance of ANY residue mass purely by chance
+  const lo = grp[0] ? grp[0].res : 0, hi = grp.length ? grp[grp.length - 1].res : 0;
+  const chance = hi > lo ? grp.length * 2 * tol / (hi - lo) : 0;
+  const out = [];
+  for (let i = 0; i < peaks.length; i++) {
+    const q = peaks[i];
+    if (/harmonic/.test(q.flag || '')) continue;
+    const m = q.mod, useMono = m && m.monoMatches && m.monoMatches.length;
+    const top = m && m.seq && (useMono ? m.monoMatches[0] : m.matches[0]);
+    const tier = top ? top.tier : 'unassigned';
+    if (tier === 'confident' || (opts.tentative !== false && tier === 'tentative')) continue;
+    // one row per distinct chosen ncAA, since the rest of the chain depends on which site is solved
+    const seen = new Set();
+    for (let k = 0; k < ncaa.length; k++) {
+      const key = ncaa[k].name + '|' + ncaa[k].mw; if (seen.has(key)) continue; seen.add(key);
+      const base = main.mass - (ncaa[k].mw - H2O), implied = q.avg - base;
+      const row = { peak: i + 1, mass: q.avg, area: q.area, site: ncaa.length > 1 ? `X${k + 1}` : null, ncaa: ncaa[k].name, implied, hits: [], note: '' };
+      if (!(implied > 40) || implied > 600) {
+        row.note = implied <= 40
+          ? 'Lighter than any residue: this peak is not the expected chain with a different residue here — look at truncation, a fragment, or a different backbone.'
+          : 'Heavier than any single residue: a modification elsewhere on the chain, a conjugate, or a different backbone is more likely than one unusual residue here.';
+      } else {
+        row.hits = grp.map(c => ({ ...c, d: implied - c.res })).sort((a, b) => Math.abs(a.d) - Math.abs(b.d)).slice(0, 6);
+        row.within = row.hits.filter(h => Math.abs(h.d) <= tol).length;
+        if (!row.within) row.note = `Nothing in the library is within ${tol} Da of this residue mass. If the chain really is the expected product, the residue here is not a known ncAA, a canonical amino acid, or either plus a common adduct.`;
+      }
+      out.push(row);
+    }
+  }
+  return out.length ? { rows: out, tol, nCand: grp.length, chance } : null;
+}
+
+if (typeof module !== 'undefined') module.exports = { fitGaussians, calibrateLinear, findLadders, libMerge, linkFeatures, envelopeCheck, median, meanSD, chargeMasses, rawResolution, fwhmAt, fitMono, composition, gceStats, siteSolver, makeZip };
