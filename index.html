@@ -137,9 +137,10 @@ label.chk input{width:18px;height:18px;accent-color:var(--acc)}
   </div></details>
 
   <details class="box" open><summary>3 · Deconvolution</summary><div>
-    <div class="row"><label>Mass min (Da)<input type="number" id="mMin" value="10000" step="any"></label><label>Mass max (Da)<input type="number" id="mMax" value="60000" step="any"></label></div>
+    <div class="row"><label>Mass min (Da)<input type="number" id="mMin" value="4000" step="any"></label><label>Mass max (Da)<input type="number" id="mMax" value="60000" step="any"></label></div>
+    <div class="row"><label>&nbsp;<button class="btn" id="fitRange" type="button">Fit range to sequence</button><span class="h">covers every expected species, truncations included</span></label><label>&nbsp;<span class="h" id="rangeHint"></span></label></div>
     <div class="row"><label>Mass bin (Da)<input type="number" id="mStep" value="1" min="0.05" step="any"></label><label>Iterations<input type="number" id="iters" value="100" min="1" step="10"></label></div>
-    <div class="row"><label>Charge min<input type="number" id="zMin" value="5" min="1" step="1"></label><label>Charge max<input type="number" id="zMax" value="80" min="1" step="1"></label></div>
+    <div class="row"><label>Charge min<input type="number" id="zMin" value="3" min="1" step="1"></label><label>Charge max<input type="number" id="zMax" value="80" min="1" step="1"></label></div>
     <div class="row">
       <label>Peak FWHM (m/z)<input type="number" id="fwhm" value="1" min="0.001" step="any"></label>
       <label>&nbsp;<button class="btn" id="estBtn" type="button">Estimate from data</button></label>
@@ -416,7 +417,7 @@ tbody tr{cursor:pointer}
 </footer>
 
 <script>
-const APP_VERSION = 'v1.13.0', APP_DATE = '2026-12-14', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
+const APP_VERSION = 'v1.14.0', APP_DATE = '2026-12-14', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
 document.getElementById('appVer').textContent = `Version ${APP_VERSION} (${APP_DATE})`;
 </script>
 <script id="coreScript">
@@ -449,7 +450,7 @@ const SMILES_DB = {
   "5-AzaTrp (5AW)":         "O=C(O)[C@H](CC1=CNC2=CC=NC=C12)N",
   "6-AzaTrp (6AW)":         "O=C(O)[C@H](CC1=CNC2=CN=CC=C12)N",
   "7-AzaTrp (7AW)":         "O=C(O)[C@H](CC1=CNC2=NC=CC=C12)N",
-  "AzidoPhe (AzF)":        "N[C@@H](Cc1ccc([N-]=[N+]=[N])cc1)C(=O)O",
+  "AzidoPhe (AzF)":        "N[C@@H](Cc1ccc(N=[N+]=[N-])cc1)C(=O)O",
   "BiPyridylAla (BPyA)":   "N[C@H](C(O)=O)Cc1cc(c2ccccn2)ncc1",
   "BocLys (BocK)":         "CC(C)(C)OC(=O)NCCCC[C@@H](N)C(=O)O",
   "BoronoPhe (BoF)":       "N[C@@H](Cc1ccc(B(O)O)cc1)C(=O)O",
@@ -1672,7 +1673,8 @@ function ncaaDegradations(name) {
     { lab: 'protodeboronated (Ar–B(OH)₂ → Ar–H)', sh: 'protodeboron.', df: { B: -1, O: -2, H: -1 } },
     { lab: 'oxidatively deboronated (Ar–B(OH)₂ → Ar–OH)', sh: 'ox. deboron.', df: { B: -1, O: -1, H: -1 } },
     { lab: 'boronic acid dehydrated (−H₂O)', sh: 'B −H₂O', df: { H: -2, O: -1 } });
-  if (/N=\[N\+\]=\[N-\]|\[N-\]=\[N\+\]=N/.test(smi)) out.push({ lab: 'azide reduced to amine', sh: 'N₃→NH₂', df: { N: -2, H: 2 } });
+  // azide, written either way round and with or without brackets on the terminal nitrogen
+  if (/N\]?=\[N\+\]=\[?N/.test(smi)) out.push({ lab: 'azide reduced to amine', sh: 'N₃→NH₂', df: { N: -2, H: 2 } });
   if (/\[N\+\]\(=O\)\[O-\]/.test(smi)) out.push({ lab: 'nitro reduced to amine', sh: 'NO₂→NH₂', df: { O: -2, H: 2 } });
   if (/I(?![a-z])/.test(smi.replace(/\[[^\]]*\]/g, ''))) out.push({ lab: 'deiodinated', sh: '−I', df: { I: -1, H: 1 } });
   if (/Br/.test(smi)) out.push({ lab: 'debrominated', sh: '−Br', df: { Br: -1, H: 1 } });
@@ -3141,6 +3143,38 @@ function tagNote(s) {
     return `<br><span class="mut">only ${k.weak.map(t => `${t.left} of the ${t.n} histidines`).join(' and ')} left: still binds ${esc(k.weak[0].m)}, but more weakly, so this species may be under-represented after purification</span>`;
   return '';
 }
+// The range that matters is the one the sequence implies: a chain terminated at the ncAA codon is
+// always far lighter than the product, and is routinely missed because the default window starts
+// above it. This reports the gap and sets the range to close it.
+function speciesRange() {
+  const sp = (seqState.species || []).filter(s => Number.isFinite(s.mass));
+  if (!sp.length) return null;
+  const lo = Math.min(...sp.map(s => s.mass)), hi = Math.max(...sp.map(s => s.mass));
+  return { lo, hi, pad: Math.max(200, (hi - lo) * 0.05) };
+}
+function checkRange() {
+  const r = speciesRange(), h = $('rangeHint');
+  if (!r) { h.textContent = ''; return; }
+  const lo = +$('mMin').value, hi = +$('mMax').value;
+  const out = (seqState.species || []).filter(s => s.mass < lo || s.mass > hi);
+  h.innerHTML = out.length
+    ? `<span style="color:var(--bad)">${out.length} expected species outside this range, from ${Math.round(Math.min(...out.map(s => s.mass))).toLocaleString()} Da — widen it or they cannot be found</span>`
+    : `expected species span ${Math.round(r.lo).toLocaleString()}–${Math.round(r.hi).toLocaleString()} Da, all inside this range`;
+}
+$('fitRange').addEventListener('click', () => {
+  const r = speciesRange(); if (!r) { setStatus('Enter a sequence first.', true); return; }
+  $('mMin').value = Math.max(500, Math.floor((r.lo - r.pad) / 100) * 100);
+  $('mMax').value = Math.ceil((r.hi + r.pad) / 100) * 100;
+  // a light species is only seen at low charge, so the charge range has to follow the mass range
+  if (st.raw && st.raw.mz && st.raw.mz.length) {
+    const mzHi = st.raw.mz[st.raw.mz.length - 1], mzLo = st.raw.mz[0];
+    // charge 1 and 2 carry little information at these masses and invite harmonics, so the floor is 2
+    $('zMin').value = Math.max(2, Math.floor((r.lo + 1) / mzHi));
+    $('zMax').value = Math.min(300, Math.max(+$('zMin').value + 2, Math.ceil((r.hi + 1) / mzLo)));
+  }
+  checkRange(); setStatus('Mass range set to cover every expected species, truncations included.');
+});
+for (const id of ['mMin', 'mMax']) $(id).addEventListener('change', checkRange);
 function renderTags(seq) {
   const box = $('tagBox');
   if (!seq) { box.hidden = true; seqState.tags = null; return; }
@@ -3188,7 +3222,7 @@ function updateSeq() {
     const chromTxt = r.chrom ? (r.chrom.err ? ` · chromophore: ${r.chrom.err}` : ` · chromophore ${r.chrom.triad} at ${r.chrom.pos + 1}–${r.chrom.pos + 3}`) : '';
     $('seqInfo').textContent = `${infoBase}${chromTxt} · expected product ${fmt(m.mass, 2)} Da average${m.mono ? `, ${fmt(m.mono, 4)} Da monoisotopic (${fStr(m.formula)})` : ` (no formula, so no monoisotopic mass: ${ncaa.some(n => n && !n.f) ? 'a custom ncAA or an entry without structure' : 'the custom chromophore shift is a number; give it as a formula (e.g. H-4O-1)'})`} · ${m.label}` + (r.limited ? ' · more than 3 ncAA sites: misincorporation variants omitted' : '');
     $('theo').value = m.mass.toFixed(2); $('modRef').value = 'theo';
-    renderSpecies();
+    renderSpecies(); checkRange();
   } catch (e) { seqState.err = e.message; $('seqInfo').textContent = infoBase + ' · ' + e.message; $('spPanel').hidden = true; }
   reassign(); renderKpis();
 }

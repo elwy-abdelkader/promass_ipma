@@ -38,8 +38,8 @@ masses and abundances are in `ground_truth.json`.
 Load `reference_spectrum.txt`, enter the sequence from `ground_truth.json`, choose AzidoPhe (AzF)
 at the site, and set:
 
-- mass range 3,000–14,000 Da, step 0.5 Da
-- charges 2–30
+- press **Fit range to sequence**, which sets 3,400–13,000 Da and charges 2–21 here
+- mass bin 0.5 Da
 - minimum peak height 0.5 % — the ragged truncation is near 1 % and is invisible at the 3 % default
 - assignment tolerance 0.3 Da
 - termination at the ncAA codon on, terminal truncation 20 residues, near-cognate residues Q and F
