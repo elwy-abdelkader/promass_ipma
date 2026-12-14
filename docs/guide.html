@@ -101,7 +101,7 @@ footer{max-width:1100px;margin:0 auto;padding:0 22px 60px;color:var(--mut);font-
 <li><b>Paste your protein sequence</b>, with <code>X</code> at the ncAA position, and choose the ncAA from the list.</li>
 <li><b>Press Fit range to sequence</b>, so the mass and charge range cover every species the sequence can produce.</li>
 <li><b>Press Run deconvolution.</b> Peaks appear with assignments, and the genetic code expansion panel fills in.</li>
-<li><b>Read the assignments and the caveats before the metrics.</b> A figure computed from peaks that were mostly unassigned, or from a sample whose purification removed one of the species, will still be displayed; the panel tells you so, in the paragraphs under the numbers.</li>
+<li><b>Review the assignments and the caveats</b> before interpreting the metrics.</li>
 </ol>
 <div class="note warn"><b>Before you believe a number</b>Check three things: that every expected species is inside the search range, that your purification would have kept the species you are trying to measure, and what fraction of the peak area went unassigned. All three are reported on the page, and any of them can turn a clean-looking percentage into an artefact.</div>
 <p>Everything below is detail on those six steps.</p>
@@ -117,7 +117,7 @@ footer{max-width:1100px;margin:0 auto;padding:0 22px 60px;color:var(--mut);font-
 <tr><td>that a mass matches a candidate within a stated tolerance</td><td><b>an identification.</b> A mass coincidence is not a structure. The tool prints how many candidates fall within the tolerance by chance so you can judge the match; confirming it needs MS/MS, or a construct that cannot contain the candidate</td></tr>
 <tr><td>the species it was asked to look for</td><td><b>species outside the search space.</b> It can only find masses inside the mass and charge range, above the height threshold, and — for assignment — in the list of species the sequence settings generate. A species you did not model is a peak with no name, not an absence</td></tr>
 </table>
-<p>None of this is peculiar to this tool; it is true of every intact-mass measurement. It is set out here because a clean percentage on a screen invites more confidence than the measurement can support.</p>
+<p>These are general limits of intact-mass analysis rather than quirks of this tool, though some — the search-space limit above all — also depend on how you configured the analysis. They are set out here because a clean percentage on a screen invites more confidence than the measurement can support.</p>
 </section>
 
 <section id="load">
@@ -137,7 +137,7 @@ footer{max-width:1100px;margin:0 auto;padding:0 22px 60px;color:var(--mut);font-
 </div>
 <div class="note warn"><b>Check what you actually selected.</b> Searching for an abbreviation can match several entries — <code>F3F</code> also appears inside <code>CF3F</code>, and the two differ by one CH₂, so picking the wrong one shifts every expected mass by 14 Da. Exact matches now sort to the top, but confirm the name shown in the dropdown before running.</div>
 <p>The rest of the sequence panel controls which species get generated: initiator methionine handling, disulfides, protease cleavage, near-cognate misincorporation, ragged terminal truncation, and termination at the ncAA codon.</p>
-<p><b>Near-cognate misincorporation</b> is a natural amino acid being inserted at the ncAA codon in place of the ncAA, by a tRNA the synthetase or the ribosome accepts as close enough. Which residues are plausible depends on your suppression system: tyrosine and phenylalanine for synthetases derived from <i>Mj</i>TyrRS, lysine and glutamine for PylRS pairs, and glutamine or lysine from endogenous readthrough of the amber codon. Tick the ones your system can produce; each one you add also adds candidates that can be matched by chance.</p>
+<p><b>Near-cognate misincorporation</b>, as the term is used here, means a canonical amino acid ending up at the ncAA codon instead of the ncAA. Two separate routes produce it: the suppressor tRNA is charged with a canonical amino acid rather than the ncAA, or an endogenous tRNA whose anticodon nearly matches reads the codon itself. Strictly only the second is near-cognate decoding, but intact mass cannot tell them apart — both give the same product — so the page reports them together. Which residues are plausible depends on your suppression system: tyrosine and phenylalanine for synthetases derived from <i>Mj</i>TyrRS, lysine and glutamine for PylRS pairs, and glutamine or lysine from endogenous readthrough of the amber codon. Tick the ones your system can produce; each one you add also adds candidates that can be matched by chance.</p>
 <figure class="narrow"><img src="img/04_sequence.png" alt="The sequence panel with its options"><figcaption>Sequence options. Turn on <b>truncation at the ncAA site</b> for any genetic code expansion sample — it generates the chain that terminates at the amber codon.</figcaption></figure>
 </section>
 
@@ -157,7 +157,7 @@ footer{max-width:1100px;margin:0 auto;padding:0 22px 60px;color:var(--mut);font-
 <rect class="ch" x="30" y="222" width="220" height="22" rx="4"/><rect class="tg" x="30" y="222" width="50" height="22" rx="4"/>
 <text class="t" x="262" y="238" style="fill:#00a862">terminated chain still binds, so suppression efficiency is measurable</text>
 </svg>
-<p>Every expected species reports which tags it still carries. A species that has lost its only affinity tag is marked in red: affinity purification removed it before the measurement, so its absence from the spectrum is evidence about the purification and not about what the cells made. A poly-His shortened to four or five histidines is marked as weakened rather than lost, because it still binds, just more weakly.</p>
+<p>Every expected species reports which tags it still carries. A species that has lost its only affinity tag is marked in red: affinity purification removed it before the measurement, so its absence from the spectrum is evidence about the purification and not about what the cells made. A poly-His shortened to four or five histidines is marked as weakened rather than lost, because a shortened His tag may still bind, though more weakly and less predictably.</p>
 <div class="note bad"><b>If your construct is tagged only at the C-terminus</b> and you purified by IMAC, the suppression efficiency from that sample is an artefact of the purification. Measure it on clarified lysate, or put a tag in front of the site.</div>
 </section>
 
@@ -206,7 +206,7 @@ footer{max-width:1100px;margin:0 auto;padding:0 22px 60px;color:var(--mut);font-
 <text class="s" x="40" y="186">Suppression = read through ÷ every chain · Fidelity = (ncAA + changed) ÷ read through</text>
 <text class="s" x="40" y="204">Intact yield = ncAA ÷ every chain · Integrity = ncAA ÷ (ncAA + changed)</text>
 </svg>
-<p>The panel refuses to let a meaningless number look clean. It raises a caveat when a tag after the ncAA codon means the terminated species was purified away, when that species falls outside the mass or charge range, when termination was never modelled, and when a large unassigned fraction bounds every ratio. All four figures are area ratios that <b>assume equal ionisation</b> — that a gram of one species produces as much signal as a gram of another. Species differing by a modification usually do. A terminated chain a third of the length of the product need not, so suppression efficiency in particular is semi-quantitative. The panel states this alongside the numbers.</p>
+<p>The panel refuses to let a meaningless number look clean. It raises a caveat when a tag after the ncAA codon means the terminated species was purified away, when that species falls outside the mass or charge range, when termination was never modelled, and when a large unassigned fraction bounds every ratio. All four figures are peak-area ratios that <b>assume equal ionisation</b> — that equal molar amounts of the species being compared produce equal signal. Species differing only by a modification may behave similarly; a terminated chain a third of the length of the product may not. Suppression efficiency in particular is therefore semi-quantitative. The panel states this alongside the numbers.</p>
 </section>
 
 <section id="solver">
