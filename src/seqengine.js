@@ -184,9 +184,9 @@ function buildSpecies(seq, opt) {
       const kept = part.filter(r => r.si >= 0), dev = 1 + kept.reduce((a, r) => a + r.dev, 0);
       const rem = side === 'N' ? ch.slice(0, k) : ch.slice(ch.length - k), remS = rem.map(r => r.si >= 0 ? 'X' : r.c).join('');
       const lo = rem[0].i + 1, hi = rem[rem.length - 1].i + 1;
-      const tl = `lacking residues ${lo}–${hi} (${side === 'N' ? 'N' : 'C'}-terminal ${remS.length > 14 ? remS.slice(0, 12) + '…' : remS})`;
+      const rng = lo === hi ? `residue ${lo}` : `residues ${lo}–${hi}`, tl = `lacking ${rng} (${side === 'N' ? 'N' : 'C'}-terminal ${remS.length > 14 ? remS.slice(0, 12) + '…' : remS})`;
       const labs = [...kept.filter(r => r.lab).map(r => r.lab), tl]; if (met && met !== 'kept') labs.push(met === 'removed' ? '−Met' : '−Met +Ac'); if (ss) labs.push(ss + ' S–S'); if (cs) labs.push(cs.lab);
-      const shs = [...kept.filter(r => r.sh).map(r => r.sh), `Δ${lo}–${hi}`]; if (met && met !== 'kept') shs.push(met === 'removed' ? '−Met' : '−Met +Ac'); if (cs && cs.sh) shs.push(cs.sh);
+      const shs = [...kept.filter(r => r.sh).map(r => r.sh), lo === hi ? `Δ${lo}` : `Δ${lo}–${hi}`]; if (met && met !== 'kept') shs.push(met === 'removed' ? '−Met' : '−Met +Ac'); if (cs && cs.sh) shs.push(cs.sh);
       const ncs = kept.length ? (kept.find(r => r.st.startsWith('mis')) || kept.find(r => r.st === 'degraded') || kept[0]).st : null;
       out.push({ ncaaState: ncs, siteRemoved: sites.length > 0 && !kept.length, cleave: pr ? 'cleaved' : null, met, ss, chrom: cs ? cs.state : null, term: side, termLen: k, formula: f, mono: fMono(f), mass: fAvg(f), label: labs.join(', '), short: shs.join(' '), prior: dev, len: part.length, seq: str });
     };
