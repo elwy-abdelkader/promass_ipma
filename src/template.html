@@ -185,6 +185,7 @@ section.panel{border:1px solid var(--line);border-radius:10px;padding:12px 14px 
 .ph{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:space-between;margin-bottom:4px}
 .ph h2{font-size:18px}
 .tools{display:flex;flex-wrap:wrap;gap:4px}
+.tools label.inl{display:flex;align-items:center;gap:6px;white-space:nowrap;font-size:12.5px;color:var(--mut)}.tools label.inl select{font-size:12.5px;padding:3px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
 .tools .btn{min-height:34px;padding:4px 9px;font-size:13px}
 svg.plot{display:block;width:100%;height:330px;touch-action:pan-y;user-select:none;cursor:crosshair}
 .hint{font-size:12px;color:var(--mut);margin:2px 0 0}
@@ -297,7 +298,7 @@ tbody tr{cursor:pointer}
 
   <section class="panel" id="massPanel">
     <div class="ph"><h2>Zero-charge mass spectrum</h2>
-      <div class="tools" data-plot="mass"><button class="btn" data-a="pin" title="Keep this spectrum as the comparison reference">Pin as reference</button><button class="btn" data-a="unpin" hidden>Clear reference</button><button class="btn" data-a="in">＋</button><button class="btn" data-a="out">－</button><button class="btn" data-a="reset">Reset</button><button class="btn" data-a="y2">Y×2</button><button class="btn" data-a="y5">Y÷2</button><button class="btn" data-a="svg">SVG</button><button class="btn" data-a="png">PNG</button><button class="btn" data-a="csv">CSV</button></div></div>
+      <div class="tools" data-plot="mass"><label class="inl">Y axis<select id="massY"><option value="pct">Relative intensity (%)</option><option value="norm">Intensity, normalised to 1</option></select></label><button class="btn" data-a="pin" title="Keep this spectrum as the comparison reference">Pin as reference</button><button class="btn" data-a="unpin" hidden>Clear reference</button><button class="btn" data-a="in">＋</button><button class="btn" data-a="out">－</button><button class="btn" data-a="reset">Reset</button><button class="btn" data-a="y2">Y×2</button><button class="btn" data-a="y5">Y÷2</button><button class="btn" data-a="svg">SVG</button><button class="btn" data-a="png">PNG</button><button class="btn" data-a="csv">CSV</button></div></div>
     <svg class="plot" id="massPlot" aria-label="Deconvolved mass spectrum"></svg>
     <p class="hint">Click a peak to select it. Shaded band = centroid window (not exported). Exported SVG/PNG use the figure style chosen in section 4.</p>
     <details id="gfDet" style="margin-top:6px"><summary><b>Gaussian fit</b> of the visible mass range (resolve overlapping peaks)</summary>
@@ -417,7 +418,7 @@ tbody tr{cursor:pointer}
 </footer>
 
 <script>
-const APP_VERSION = 'v1.15.0', APP_DATE = '2026-12-15', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
+const APP_VERSION = 'v1.16.0', APP_DATE = '2026-12-15', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
 document.getElementById('appVer').textContent = `Version ${APP_VERSION} (${APP_DATE})`;
 </script>
 <script id="coreScript">
@@ -534,7 +535,8 @@ class Plot {
     const keep = this.m; this.m = m;
     const pw = w - m.l - m.r, ph = h - m.t - m.b, ink = ex ? '#000000' : P.ink;
     let vm = 0; { const a = lb(s0.x, this.x0), b = lb(s0.x, this.x1); for (let i = Math.max(0, a - 1); i <= Math.min(s0.x.length - 1, b); i++) if (s0.y[i] > vm) vm = s0.y[i]; }
-    const k = vm > 0 ? 100 / vm : 1, Ym = 100 / this.ymul, mir = d.series.some(q => q.mirror), yLo = mir ? -Ym : 0;
+    const top = d.ynorm ? 1 : 100;  // journal figures are normalised: to 1 when asked, otherwise to 100 %
+    const k = vm > 0 ? top / vm : 1, Ym = top / this.ymul, mir = d.series.some(q => q.mirror), yLo = mir ? -Ym : 0;
     const Yj = (kk, neg) => v => m.t + ph * (Ym - (neg ? -1 : 1) * Math.min(1.03 * Ym, v * kk)) / (Ym - yLo);
     const Y = Yj(k, false), base = m.t + ph, zero = Y(0);
     let s = ex ? `<rect width="${w}" height="${h}" fill="#ffffff"/>` : '';
@@ -544,7 +546,7 @@ class Plot {
     const over = d.series.slice(1).filter(se => se.c === 'warn'); // residual / Gaussian fit: drawn over the data
     for (const se of d.series.slice(1)) {
       if (se.c === 'warn') continue;
-      if (se.ownScale) { const om = this.seriesMax(se), kk = om > 0 ? 100 / om : 1, Ys = Yj(kk, !!se.mirror), pp = this.path(se, pw, Ys), col = ex ? '#00a862' : P.acc;
+      if (se.ownScale) { const om = this.seriesMax(se), kk = om > 0 ? top / om : 1, Ys = Yj(kk, !!se.mirror), pp = this.path(se, pw, Ys), col = ex ? '#00a862' : P.acc;
         s += se.mirror ? `<path d="${pp}L${(m.l + pw).toFixed(1)} ${zero}L${m.l} ${zero}Z" fill="${col}" stroke="${col}" stroke-width="${ex ? 0.8 : 0.6}"/>` : `<path d="${pp}" fill="none" stroke="${col}" stroke-width="${ex ? 1.6 : 1.2}"/>`; continue; }
       s += `<path d="${this.path(se, pw, Y)}" fill="none" stroke="${ex ? '#00a862' : P.acc}" stroke-width="${ex ? 1.4 : 1}" opacity="0.85"/>`;
     }
@@ -575,7 +577,7 @@ class Plot {
     s += `</g><g font-family="${font}" font-size="${fs}" fill="${ink}">${lab}</g>`;
     const jx = d.jx || d.xlabel;
     s += `<text x="${m.l + pw / 2}" y="${h - (ex ? 14 : 8)}" text-anchor="middle" font-family="${font}" font-size="${fsT}" fill="${ink}">${jx === 'm/z' ? '<tspan font-style="italic">m/z</tspan>' : esc(jx)}</text>`;
-    s += `<text transform="translate(${ex ? 28 : 16} ${m.t + ph / 2}) rotate(-90)" text-anchor="middle" font-family="${font}" font-size="${fsT}" fill="${ink}">Relative abundance</text>`;
+    s += `<text transform="translate(${ex ? 28 : 16} ${m.t + ph / 2}) rotate(-90)" text-anchor="middle" font-family="${font}" font-size="${fsT}" fill="${ink}">${esc(d.jy || 'Relative abundance')}</text>`;
     if (ex) this.m = keep;
     return s;
   }
@@ -735,10 +737,13 @@ function drawMass(keep) {
     if (lm !== 'none') labels.push({ x: q.apex, y: q.height, t: isJournal() ? (lm === 'apex' ? q.apex : q.avg).toFixed(2) : fmt(lm === 'apex' ? q.apex : q.avg, 1), b: !isJournal() && i === st.sel, sub: $('modAnnot').checked && q.mod && !q.mod.isRef && q.mod.matches.length ? shortMod(q.mod) : '' });
   });
   const r = st.res;
-  const series = [{ x: r.mass, y: st.S100, c: 'ink', w: 1.3 }];
-  if (cmp.ref) series.push({ x: cmp.ref.mass, y: cmp.ref.S100, c: 'acc', w: 1.2, ownScale: true, mirror: $('cmpMode').value === 'mirror' });
-  if (st.gfit) { const G = st.gfit; series.push({ x: G.x, y: G.sum100, c: 'warn', w: 1.2, op: 0.9 }); G.comp100.forEach(cy => series.push({ x: G.x, y: cy, c: 'warn', w: 0.8, op: 0.55 })); }
-  massP.set({ series, regions, labels, xmin: r.mass[0], xmax: r.mass[r.mass.length - 1], xlabel: 'Mass (Da)', jx: 'Mass/Da', ylabel: 'Relative intensity (%)', xname: 'Mass', xdec: 1 }, keep);
+  // the stored intensities stay on their 0–100 scale; only what the figure draws is rescaled
+  const norm = $('massY').value === 'norm', k = norm ? 0.01 : 1, sk = y => k === 1 ? y : Float64Array.from(y, v => v * k);
+  labels.forEach(L => L.y *= k);
+  const series = [{ x: r.mass, y: sk(st.S100), c: 'ink', w: 1.3 }];
+  if (cmp.ref) series.push({ x: cmp.ref.mass, y: sk(cmp.ref.S100), c: 'acc', w: 1.2, ownScale: true, mirror: $('cmpMode').value === 'mirror' });
+  if (st.gfit) { const G = st.gfit; series.push({ x: G.x, y: sk(G.sum100), c: 'warn', w: 1.2, op: 0.9 }); G.comp100.forEach(cy => series.push({ x: G.x, y: sk(cy), c: 'warn', w: 0.8, op: 0.55 })); }
+  massP.set({ series, regions, labels, xmin: r.mass[0], xmax: r.mass[r.mass.length - 1], xlabel: 'Mass (Da)', jx: 'Mass/Da', ylabel: norm ? 'Intensity' : 'Relative intensity (%)', jy: norm ? 'Intensity' : 'Relative abundance', ynorm: norm, xname: 'Mass', xdec: 1 }, keep);
 }
 
 // ---------- data loading ----------
@@ -1108,6 +1113,7 @@ function checkRange() {
     ? `<span style="color:var(--bad)">${out.length} expected species outside this range, from ${Math.round(Math.min(...out.map(s => s.mass))).toLocaleString()} Da — widen it or they cannot be found</span>`
     : `expected species span ${Math.round(r.lo).toLocaleString()}–${Math.round(r.hi).toLocaleString()} Da, all inside this range`;
 }
+$('massY').addEventListener('change', () => drawMass(true));
 $('fitRange').addEventListener('click', () => {
   const r = speciesRange(); if (!r) { setStatus('Enter a sequence first.', true); return; }
   $('mMin').value = Math.max(500, Math.floor((r.lo - r.pad) / 100) * 100);

@@ -33,6 +33,10 @@ Everything runs client-side; data never leave the browser.
 
 Assignments from intact mass are hypotheses: isobaric alternatives cannot be distinguished and should be confirmed by MS/MS or orthogonal data.
 
+## Figure axes
+
+The zero-charge mass spectrum can plot its y axis either as relative intensity in per cent (the default) or normalised to 1 with the title **Intensity**. The choice applies to the on-screen figure and to the SVG and PNG exports, in both the screen and journal figure styles.
+
 ## Mass range
 
 The default range is 4,000–60,000 Da at charges 3–80. **Fit range to sequence** sets it from the expected species instead, truncations included, and narrows the charge range to the states the acquired m/z window can actually hold; a warning appears whenever an expected species falls outside the current range.
