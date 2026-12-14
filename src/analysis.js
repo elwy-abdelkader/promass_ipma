@@ -412,9 +412,15 @@ function gceStats(peaks, opts = {}) {
   const W = [], seq = (opts.seq || '').toUpperCase(), sites = [];
   for (let i = 0; i < seq.length; i++) if (seq[i] === 'X') sites.push(i);
   const lastSite = sites.length ? sites[sites.length - 1] : -1;
-  const tag = /H{6,}/.exec(seq);
-  if (tag && lastSite >= 0 && tag.index > lastSite)
-    W.push({ k: 'tag', t: `The His-tag at residues ${tag.index + 1}–${tag.index + tag[0].length} sits after the ncAA codon, so a chain terminated at the codon carries no tag. If this sample was purified by IMAC, the terminated species was removed before the measurement and the suppression efficiency below is an artefact of the purification, not of the suppression. Measure it on the clarified lysate, or on a construct whose tag precedes the site.` });
+  // every affinity tag, not just a His-tag: a chain terminated at the codon keeps only the tags that
+  // precede it, and a tag it has lost means affinity capture removed that species before the run
+  const ti = typeof findTags === 'function' ? findTags(seq) : { tags: [] };
+  const lostOnTrunc = ti.tags.filter(t => t.k === 'affinity' && lastSite >= 0 && t.start > lastSite + 1);
+  const keptOnTrunc = ti.tags.filter(t => t.k === 'affinity' && lastSite >= 0 && t.end <= lastSite);
+  if (lostOnTrunc.length && !keptOnTrunc.length)
+    W.push({ k: 'tag', t: `The ${lostOnTrunc.map(t => `${t.n} tag at residues ${t.start}–${t.end}`).join(' and ')} sits after the ncAA codon, and no affinity tag precedes it, so a chain terminated at the codon carries no tag at all. If this sample was affinity-purified (${lostOnTrunc[0].m}), that species was removed before the measurement and the suppression efficiency below is an artefact of the purification rather than of the suppression. Measure it on clarified lysate, or move a tag in front of the site.` });
+  else if (lostOnTrunc.length && keptOnTrunc.length)
+    W.push({ k: 'tagok', t: `The ${keptOnTrunc.map(t => t.n).join(' and ')} tag precedes the ncAA codon, so a chain terminated at the codon still binds ${keptOnTrunc[0].m} and survives purification. Suppression efficiency is measurable here, though the terminated chain also lacks the ${lostOnTrunc.map(t => t.n).join(' and ')} that follows the site.` });
   const tSp = (opts.species || []).filter(s => s.ncaaState === 'truncated');
   if (tSp.length) {
     const lo = opts.massMin, hi = opts.massMax, inRange = tSp.filter(s => s.mass >= lo && s.mass <= hi);

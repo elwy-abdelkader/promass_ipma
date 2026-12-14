@@ -313,7 +313,74 @@ function makeExample(o) {
   return { mz: x, y };
 }
 
-if (typeof module !== 'undefined') module.exports = { PROTON, parseSpectrum, medianSpacing, preprocess, estimateFWHM, createEngine, pickPeaks, chargeProfile, makeExample };
+// ---------- Purification tags and cleavage sites ----------
+// Which tag a chain still carries decides whether it survives affinity purification, and therefore
+// whether its absence from the spectrum means it was not made or only that it was washed away.
+const TAGS = [
+  { n: 'Poly-His', re: /H{6,}/g, m: 'IMAC (Ni-NTA, Co-TALON)', k: 'affinity', v: s => `His${s.length}` },
+  { n: 'Twin-Strep-tag', re: /WSHPQFEK[A-Z]{0,20}?WSHPQFEK/g, m: 'Strep-Tactin XT', k: 'affinity' },
+  { n: 'Strep-tag II', re: /WSHPQFEK/g, m: 'Strep-Tactin', k: 'affinity' },
+  { n: '3×FLAG', re: /DYKDHDGDYKDHDIDYKDDDDK/g, m: 'anti-FLAG resin', k: 'affinity' },
+  { n: 'FLAG', re: /DYKDDDDK/g, m: 'anti-FLAG resin', k: 'affinity' },
+  { n: 'HA', re: /YPYDVPDYA/g, m: 'anti-HA resin', k: 'affinity' },
+  { n: 'c-Myc', re: /EQKLISEEDL/g, m: 'anti-Myc resin', k: 'affinity' },
+  { n: 'V5', re: /GKPIPNPLLGLDST/g, m: 'anti-V5 resin', k: 'affinity' },
+  { n: 'S-tag', re: /KETAAAKFERQHMDS/g, m: 'S-protein resin', k: 'affinity' },
+  { n: 'T7-tag', re: /MASMTGGQQMG/g, m: 'anti-T7 resin', k: 'affinity' },
+  { n: 'Calmodulin-binding peptide', re: /KRRWKKNFIAVSAANRFKKISSSGAL/g, m: 'calmodulin resin, Ca²⁺-dependent', k: 'affinity' },
+  { n: 'Streptavidin-binding peptide (SBP)', re: /MDEKTTGWRGGHVVEGLAGELEQLRARLEHHPQGQREP/g, m: 'streptavidin resin', k: 'affinity' },
+  { n: 'AviTag (BirA biotinylation)', re: /GLNDIFEAQKIEWHE/g, m: 'streptavidin, once biotinylated', k: 'affinity' },
+  { n: 'Sortase A motif', re: /LPETG/g, m: 'sortase ligation, not purification', k: 'other' },
+  { n: 'Strep-tag I', re: /AWRHPQFGG/g, m: 'streptavidin', k: 'affinity' }
+];
+const CLEAVE = [
+  { n: 'TEV protease', re: /ENLYFQ(?=[GSAMC])/g, cut: 6 },
+  { n: 'HRV-3C / PreScission', re: /LEVLFQ(?=GP)/g, cut: 6 },
+  { n: 'Thrombin', re: /LVPR(?=GS)/g, cut: 4 },
+  { n: 'Factor Xa', re: /I[ED]GR/g, cut: 4 },
+  { n: 'Enterokinase', re: /DDDDK/g, cut: 5 }
+];
+// Tags are reported longest-first so that a short tag inside a longer one is not reported twice
+// (Strep-tag II inside Twin-Strep, FLAG inside 3×FLAG, the enterokinase site inside FLAG).
+function findTags(seq) {
+  const s = (seq || '').toUpperCase(), L = s.length, tags = [], taken = [];
+  const overlaps = (a, b) => taken.some(t => a < t.end && b > t.start);
+  for (const t of TAGS) {
+    t.re.lastIndex = 0; let m;
+    while ((m = t.re.exec(s))) {
+      const start = m.index, end = m.index + m[0].length;
+      if (!overlaps(start, end)) { taken.push({ start, end }); tags.push({ n: t.v ? t.v(m[0]) : t.n, full: t.n, m: t.m, k: t.k, start: start + 1, end, seq: m[0] }); }
+      t.re.lastIndex = m.index + 1;
+    }
+  }
+  const sites = [];
+  for (const c of CLEAVE) {
+    c.re.lastIndex = 0; let m;
+    while ((m = c.re.exec(s))) {
+      const start = m.index, end = m.index + m[0].length;
+      sites.push({ n: c.n, start: start + 1, end, cut: start + c.cut, inTag: tags.find(t => start >= t.start - 1 && end <= t.end) || null });
+      c.re.lastIndex = m.index + 1;
+    }
+  }
+  for (const t of tags) t.loc = t.start <= 6 ? 'N-terminal' : t.end >= L - 5 ? 'C-terminal' : 'internal';
+  tags.sort((a, b) => a.start - b.start); sites.sort((a, b) => a.start - b.start);
+  return { tags, sites, length: L };
+}
+// Which of those a chain spanning residues [lo, hi] of the parent still carries.
+function tagsKept(tagInfo, lo, hi) {
+  const aff = (tagInfo.tags || []).filter(t => t.k === 'affinity');
+  const kept = [], weak = [], lost = [];
+  for (const t of aff) {
+    const n = Math.min(t.end, hi) - Math.max(t.start, lo) + 1;
+    if (n >= t.end - t.start + 1) { kept.push(t); continue; }
+    // a poly-His tag shortened by a residue or two still binds, just more weakly; an epitope tag
+    // read by an antibody is all or nothing, so any loss is a loss
+    if (/^His\d+$/.test(t.n) && n >= 4) weak.push({ ...t, left: n }); else lost.push(t);
+  }
+  return { kept, weak, lost, anyAffinity: aff.length > 0, purifiable: !aff.length || kept.length > 0 || weak.length > 0 };
+}
+
+if (typeof module !== 'undefined') module.exports = { PROTON, parseSpectrum, medianSpacing, preprocess, estimateFWHM, createEngine, pickPeaks, chargeProfile, makeExample, TAGS, CLEAVE, findTags, tagsKept };
 
 // ---- Known modifications / adducts (AVERAGE mass shifts, Da) ----
 // Values from average atomic weights (C 12.0107, H 1.00794, N 14.0067, O 15.9994, S 32.065, P 30.973762, Na 22.98977, K 39.0983).

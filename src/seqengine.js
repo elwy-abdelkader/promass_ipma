@@ -99,8 +99,8 @@ function buildSpecies(seq, opt) {
       if (pos >= 0) {
         const cut = pos + pr.cut, A = chain.slice(0, cut), B = chain.slice(cut);
         const strA = str.slice(0, cut), strB = str.slice(cut);
-        const tagA = /HHHHHH/.test(strA), tagB = /HHHHHH/.test(strB);
-        const prodIsB = tagA || !tagB; // product = fragment without the His-tag (default: C-terminal fragment)
+        const tagA = tagsKept(findTags(strA), 1, strA.length).kept.length > 0, tagB = tagsKept(findTags(strB), 1, strB.length).kept.length > 0;
+        const prodIsB = tagA || !tagB; // product = the fragment that loses the affinity tag (default: C-terminal)
         const prod = prodIsB ? B : A;
         if (prod.length) {
           variantsCleave[0].lab = 'uncleaved'; variantsCleave[0].sh = 'uncleaved'; variantsCleave[0].d = 1;
@@ -137,7 +137,9 @@ function buildSpecies(seq, opt) {
         let sf = F ? fAdd(fAdd(F, mt.df), { H: -2 * ss }) : null;
         let avg = sum + mt.d - ss * SS_AVG;
         if (cs) { if (cs.df && sf) sf = fAdd(sf, cs.df); else if (!cs.df) sf = null; avg += cs.d; }
-        const base = { ncaaState: sites.length ? stateOf(assign) : null, cleave: pr ? (vc.lab === 'cleaved' ? 'cleaved' : 'uncleaved') : null, met: mt.state, ss, chrom: cs ? cs.state : null };
+        // residues of the parent chain this species covers, so the tags it still carries can be worked out
+        const span = ch.length ? [ch[0].i + 1, ch[ch.length - 1].i + 1] : null;
+        const base = { ncaaState: sites.length ? stateOf(assign) : null, cleave: pr ? (vc.lab === 'cleaved' ? 'cleaved' : 'uncleaved') : null, met: mt.state, ss, chrom: cs ? cs.state : null, span };
         const prior = dev + vc.d + mt.dev + ssDev + (cs ? cs.dev : 0);
         out.push({ ...base, formula: sf, mono: sf ? fMono(sf) : null, mass: sf ? fAvg(sf) : avg, label: parts.length ? parts.join(', ') : 'full-length', short: sp.join(' '), prior, len: str.length, seq: str });
         // red chromophore: acylimine hydrolysis splits the chain (N-fragment ends as a C-terminal carboxamide, C-fragment starts with a ketone)
@@ -169,7 +171,7 @@ function buildSpecies(seq, opt) {
     }
     let ntNative = true;
     if (pr) { const str = ch.map(r => r.c).join(''), pos = str.indexOf(pr.site);
-      if (pos >= 0) { const cut = pos + pr.cut, A = ch.slice(0, cut), B = ch.slice(cut), tagA = /HHHHHH/.test(str.slice(0, cut)), tagB = /HHHHHH/.test(str.slice(cut)); const isB = tagA || !tagB; ch = isB ? B : A; ntNative = !isB; } }
+      if (pos >= 0) { const cut = pos + pr.cut, A = ch.slice(0, cut), B = ch.slice(cut), tagA = tagsKept(findTags(str.slice(0, cut)), 1, cut).kept.length > 0, tagB = tagsKept(findTags(str.slice(cut)), 1, str.length - cut).kept.length > 0; const isB = tagA || !tagB; ch = isB ? B : A; ntNative = !isB; } }
     if (ch.some(r => !r.f)) return;
     const cp = chrom && chrom.pos >= 0 ? chrom.pos : -1, tri = cp >= 0 ? ch.findIndex(r => r.i === cp) : -1;
     const cs = tri >= 0 ? (chrom.states.find(x => x && x.dev === 0) || null) : null;
@@ -188,7 +190,7 @@ function buildSpecies(seq, opt) {
       const labs = [...kept.filter(r => r.lab).map(r => r.lab), tl]; if (met && met !== 'kept') labs.push(met === 'removed' ? '−Met' : '−Met +Ac'); if (ss) labs.push(ss + ' S–S'); if (cs) labs.push(cs.lab);
       const shs = [...kept.filter(r => r.sh).map(r => r.sh), lo === hi ? `Δ${lo}` : `Δ${lo}–${hi}`]; if (met && met !== 'kept') shs.push(met === 'removed' ? '−Met' : '−Met +Ac'); if (cs && cs.sh) shs.push(cs.sh);
       const ncs = kept.length ? (kept.find(r => r.st.startsWith('mis')) || kept.find(r => r.st === 'degraded') || kept[0]).st : null;
-      out.push({ ncaaState: ncs, siteRemoved: sites.length > 0 && !kept.length, cleave: pr ? 'cleaved' : null, met, ss, chrom: cs ? cs.state : null, term: side, termLen: k, formula: f, mono: fMono(f), mass: fAvg(f), label: labs.join(', '), short: shs.join(' '), prior: dev, len: part.length, seq: str });
+      out.push({ span: part.length ? [part[0].i + 1, part[part.length - 1].i + 1] : null, ncaaState: ncs, siteRemoved: sites.length > 0 && !kept.length, cleave: pr ? 'cleaved' : null, met, ss, chrom: cs ? cs.state : null, term: side, termLen: k, formula: f, mono: fMono(f), mass: fAvg(f), label: labs.join(', '), short: shs.join(' '), prior: dev, len: part.length, seq: str });
     };
     const maxN = tri >= 0 ? Math.min(K, tri - 1) : K, maxC = tri >= 0 ? Math.min(K, ch.length - (tri + 3) - 1) : K;
     for (let k = 1; k <= maxN; k++) mk(ch.slice(k), 'N', k);

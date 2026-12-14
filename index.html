@@ -86,6 +86,7 @@ label.chk input{width:18px;height:18px;accent-color:var(--acc)}
   <details class="box" open><summary>0 · Protein sequence</summary><div>
     <label><span>Sequence (one-letter code; mark each ncAA site with <b>X</b>)</span><textarea id="seq" spellcheck="false" placeholder="MGSSHHHHHHSSGENLYFQGS…"></textarea></label>
     <p class="note" id="seqInfo">Optional. With a sequence, expected species are generated and peaks are annotated automatically.</p>
+    <div id="tagBox" hidden><div id="tagTrack" class="track"></div><div id="tagList"></div></div>
     <div id="ncaaSites"></div>
     <div class="row"><label>N-terminal Met<select id="seqMet"><option value="auto">Auto (E. coli MetAP rule)</option><option value="keep">Retained</option><option value="remove">Removed</option><option value="removeAc">Removed + N-acetylated</option></select></label>
       <label>Disulfides<select id="seqSS"><option value="reduced">Reduced (expected 0)</option><option value="oxidised">All formed</option><option value="either">Either (no preference)</option></select></label></div>
@@ -233,6 +234,13 @@ tr.main td{background:var(--mist);font-weight:600}
 .kpis .sub{font-size:11.5px;line-height:1.35;max-width:22em;color:var(--mut);margin-top:2px}
 #gceKpis{align-items:flex-start}
 th.l{text-align:left}
+.track{position:relative;height:30px;margin:10px 0 6px;background:var(--card);border:1px solid var(--line);border-radius:5px;overflow:hidden}
+.track i{position:absolute;top:0;bottom:0;display:block;padding:0;margin:0;border:0;border-radius:0;box-sizing:border-box;font-style:normal}
+.track i.tag{background:color-mix(in srgb,var(--acc) 30%,transparent);border-left:1px solid var(--acc);border-right:1px solid var(--acc);box-sizing:content-box}
+.track i.cut{background:var(--warn);width:2px!important}
+.track i.site{background:var(--bad);width:3px!important}
+.track b{position:absolute;top:50%;font-size:10.5px;font-weight:600;white-space:nowrap;pointer-events:none}
+#tagList{font-size:13px;line-height:1.55}#tagList .lost{color:var(--bad)}
 #solvBody .ok{color:var(--acc)}#solvBody i{font-style:normal;font-size:11px;color:var(--mut);border:1px solid var(--line);border-radius:4px;padding:0 4px;margin-left:4px}#solvBody i.t1{border-color:var(--acc);color:var(--acc)}#solvBody .mut{color:var(--mut)}#solvBody td:last-child{text-align:left;white-space:normal;line-height:1.45}
 #batchBody td:first-child,#batchBody td:nth-child(8),#batchBody td:nth-child(9){text-align:left;white-space:normal}
 #batchBody tr{cursor:pointer}
@@ -403,7 +411,7 @@ tbody tr{cursor:pointer}
 </footer>
 
 <script>
-const APP_VERSION = 'v1.11.0', APP_DATE = '2026-12-14', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
+const APP_VERSION = 'v1.12.0', APP_DATE = '2026-12-14', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
 document.getElementById('appVer').textContent = `Version ${APP_VERSION} (${APP_DATE})`;
 </script>
 <script id="coreScript">
@@ -839,6 +847,73 @@ function makeExample(o) {
   let mx = 0; for (let i = 0; i < n; i++) if (y[i] > mx) mx = y[i];
   for (let i = 0; i < n; i++) y[i] = Math.max(0, y[i] / mx * 1e6 + (o.noise || 0) * 1e6 * (rnd() - 0.5) * 2 + (o.baseline || 0) * 1e6);
   return { mz: x, y };
+}
+
+// ---------- Purification tags and cleavage sites ----------
+// Which tag a chain still carries decides whether it survives affinity purification, and therefore
+// whether its absence from the spectrum means it was not made or only that it was washed away.
+const TAGS = [
+  { n: 'Poly-His', re: /H{6,}/g, m: 'IMAC (Ni-NTA, Co-TALON)', k: 'affinity', v: s => `His${s.length}` },
+  { n: 'Twin-Strep-tag', re: /WSHPQFEK[A-Z]{0,20}?WSHPQFEK/g, m: 'Strep-Tactin XT', k: 'affinity' },
+  { n: 'Strep-tag II', re: /WSHPQFEK/g, m: 'Strep-Tactin', k: 'affinity' },
+  { n: '3×FLAG', re: /DYKDHDGDYKDHDIDYKDDDDK/g, m: 'anti-FLAG resin', k: 'affinity' },
+  { n: 'FLAG', re: /DYKDDDDK/g, m: 'anti-FLAG resin', k: 'affinity' },
+  { n: 'HA', re: /YPYDVPDYA/g, m: 'anti-HA resin', k: 'affinity' },
+  { n: 'c-Myc', re: /EQKLISEEDL/g, m: 'anti-Myc resin', k: 'affinity' },
+  { n: 'V5', re: /GKPIPNPLLGLDST/g, m: 'anti-V5 resin', k: 'affinity' },
+  { n: 'S-tag', re: /KETAAAKFERQHMDS/g, m: 'S-protein resin', k: 'affinity' },
+  { n: 'T7-tag', re: /MASMTGGQQMG/g, m: 'anti-T7 resin', k: 'affinity' },
+  { n: 'Calmodulin-binding peptide', re: /KRRWKKNFIAVSAANRFKKISSSGAL/g, m: 'calmodulin resin, Ca²⁺-dependent', k: 'affinity' },
+  { n: 'Streptavidin-binding peptide (SBP)', re: /MDEKTTGWRGGHVVEGLAGELEQLRARLEHHPQGQREP/g, m: 'streptavidin resin', k: 'affinity' },
+  { n: 'AviTag (BirA biotinylation)', re: /GLNDIFEAQKIEWHE/g, m: 'streptavidin, once biotinylated', k: 'affinity' },
+  { n: 'Sortase A motif', re: /LPETG/g, m: 'sortase ligation, not purification', k: 'other' },
+  { n: 'Strep-tag I', re: /AWRHPQFGG/g, m: 'streptavidin', k: 'affinity' }
+];
+const CLEAVE = [
+  { n: 'TEV protease', re: /ENLYFQ(?=[GSAMC])/g, cut: 6 },
+  { n: 'HRV-3C / PreScission', re: /LEVLFQ(?=GP)/g, cut: 6 },
+  { n: 'Thrombin', re: /LVPR(?=GS)/g, cut: 4 },
+  { n: 'Factor Xa', re: /I[ED]GR/g, cut: 4 },
+  { n: 'Enterokinase', re: /DDDDK/g, cut: 5 }
+];
+// Tags are reported longest-first so that a short tag inside a longer one is not reported twice
+// (Strep-tag II inside Twin-Strep, FLAG inside 3×FLAG, the enterokinase site inside FLAG).
+function findTags(seq) {
+  const s = (seq || '').toUpperCase(), L = s.length, tags = [], taken = [];
+  const overlaps = (a, b) => taken.some(t => a < t.end && b > t.start);
+  for (const t of TAGS) {
+    t.re.lastIndex = 0; let m;
+    while ((m = t.re.exec(s))) {
+      const start = m.index, end = m.index + m[0].length;
+      if (!overlaps(start, end)) { taken.push({ start, end }); tags.push({ n: t.v ? t.v(m[0]) : t.n, full: t.n, m: t.m, k: t.k, start: start + 1, end, seq: m[0] }); }
+      t.re.lastIndex = m.index + 1;
+    }
+  }
+  const sites = [];
+  for (const c of CLEAVE) {
+    c.re.lastIndex = 0; let m;
+    while ((m = c.re.exec(s))) {
+      const start = m.index, end = m.index + m[0].length;
+      sites.push({ n: c.n, start: start + 1, end, cut: start + c.cut, inTag: tags.find(t => start >= t.start - 1 && end <= t.end) || null });
+      c.re.lastIndex = m.index + 1;
+    }
+  }
+  for (const t of tags) t.loc = t.start <= 6 ? 'N-terminal' : t.end >= L - 5 ? 'C-terminal' : 'internal';
+  tags.sort((a, b) => a.start - b.start); sites.sort((a, b) => a.start - b.start);
+  return { tags, sites, length: L };
+}
+// Which of those a chain spanning residues [lo, hi] of the parent still carries.
+function tagsKept(tagInfo, lo, hi) {
+  const aff = (tagInfo.tags || []).filter(t => t.k === 'affinity');
+  const kept = [], weak = [], lost = [];
+  for (const t of aff) {
+    const n = Math.min(t.end, hi) - Math.max(t.start, lo) + 1;
+    if (n >= t.end - t.start + 1) { kept.push(t); continue; }
+    // a poly-His tag shortened by a residue or two still binds, just more weakly; an epitope tag
+    // read by an antibody is all or nothing, so any loss is a loss
+    if (/^His\d+$/.test(t.n) && n >= 4) weak.push({ ...t, left: n }); else lost.push(t);
+  }
+  return { kept, weak, lost, anyAffinity: aff.length > 0, purifiable: !aff.length || kept.length > 0 || weak.length > 0 };
 }
 
 
@@ -1637,8 +1712,8 @@ function buildSpecies(seq, opt) {
       if (pos >= 0) {
         const cut = pos + pr.cut, A = chain.slice(0, cut), B = chain.slice(cut);
         const strA = str.slice(0, cut), strB = str.slice(cut);
-        const tagA = /HHHHHH/.test(strA), tagB = /HHHHHH/.test(strB);
-        const prodIsB = tagA || !tagB; // product = fragment without the His-tag (default: C-terminal fragment)
+        const tagA = tagsKept(findTags(strA), 1, strA.length).kept.length > 0, tagB = tagsKept(findTags(strB), 1, strB.length).kept.length > 0;
+        const prodIsB = tagA || !tagB; // product = the fragment that loses the affinity tag (default: C-terminal)
         const prod = prodIsB ? B : A;
         if (prod.length) {
           variantsCleave[0].lab = 'uncleaved'; variantsCleave[0].sh = 'uncleaved'; variantsCleave[0].d = 1;
@@ -1675,7 +1750,9 @@ function buildSpecies(seq, opt) {
         let sf = F ? fAdd(fAdd(F, mt.df), { H: -2 * ss }) : null;
         let avg = sum + mt.d - ss * SS_AVG;
         if (cs) { if (cs.df && sf) sf = fAdd(sf, cs.df); else if (!cs.df) sf = null; avg += cs.d; }
-        const base = { ncaaState: sites.length ? stateOf(assign) : null, cleave: pr ? (vc.lab === 'cleaved' ? 'cleaved' : 'uncleaved') : null, met: mt.state, ss, chrom: cs ? cs.state : null };
+        // residues of the parent chain this species covers, so the tags it still carries can be worked out
+        const span = ch.length ? [ch[0].i + 1, ch[ch.length - 1].i + 1] : null;
+        const base = { ncaaState: sites.length ? stateOf(assign) : null, cleave: pr ? (vc.lab === 'cleaved' ? 'cleaved' : 'uncleaved') : null, met: mt.state, ss, chrom: cs ? cs.state : null, span };
         const prior = dev + vc.d + mt.dev + ssDev + (cs ? cs.dev : 0);
         out.push({ ...base, formula: sf, mono: sf ? fMono(sf) : null, mass: sf ? fAvg(sf) : avg, label: parts.length ? parts.join(', ') : 'full-length', short: sp.join(' '), prior, len: str.length, seq: str });
         // red chromophore: acylimine hydrolysis splits the chain (N-fragment ends as a C-terminal carboxamide, C-fragment starts with a ketone)
@@ -1707,7 +1784,7 @@ function buildSpecies(seq, opt) {
     }
     let ntNative = true;
     if (pr) { const str = ch.map(r => r.c).join(''), pos = str.indexOf(pr.site);
-      if (pos >= 0) { const cut = pos + pr.cut, A = ch.slice(0, cut), B = ch.slice(cut), tagA = /HHHHHH/.test(str.slice(0, cut)), tagB = /HHHHHH/.test(str.slice(cut)); const isB = tagA || !tagB; ch = isB ? B : A; ntNative = !isB; } }
+      if (pos >= 0) { const cut = pos + pr.cut, A = ch.slice(0, cut), B = ch.slice(cut), tagA = tagsKept(findTags(str.slice(0, cut)), 1, cut).kept.length > 0, tagB = tagsKept(findTags(str.slice(cut)), 1, str.length - cut).kept.length > 0; const isB = tagA || !tagB; ch = isB ? B : A; ntNative = !isB; } }
     if (ch.some(r => !r.f)) return;
     const cp = chrom && chrom.pos >= 0 ? chrom.pos : -1, tri = cp >= 0 ? ch.findIndex(r => r.i === cp) : -1;
     const cs = tri >= 0 ? (chrom.states.find(x => x && x.dev === 0) || null) : null;
@@ -1726,7 +1803,7 @@ function buildSpecies(seq, opt) {
       const labs = [...kept.filter(r => r.lab).map(r => r.lab), tl]; if (met && met !== 'kept') labs.push(met === 'removed' ? '−Met' : '−Met +Ac'); if (ss) labs.push(ss + ' S–S'); if (cs) labs.push(cs.lab);
       const shs = [...kept.filter(r => r.sh).map(r => r.sh), lo === hi ? `Δ${lo}` : `Δ${lo}–${hi}`]; if (met && met !== 'kept') shs.push(met === 'removed' ? '−Met' : '−Met +Ac'); if (cs && cs.sh) shs.push(cs.sh);
       const ncs = kept.length ? (kept.find(r => r.st.startsWith('mis')) || kept.find(r => r.st === 'degraded') || kept[0]).st : null;
-      out.push({ ncaaState: ncs, siteRemoved: sites.length > 0 && !kept.length, cleave: pr ? 'cleaved' : null, met, ss, chrom: cs ? cs.state : null, term: side, termLen: k, formula: f, mono: fMono(f), mass: fAvg(f), label: labs.join(', '), short: shs.join(' '), prior: dev, len: part.length, seq: str });
+      out.push({ span: part.length ? [part[0].i + 1, part[part.length - 1].i + 1] : null, ncaaState: ncs, siteRemoved: sites.length > 0 && !kept.length, cleave: pr ? 'cleaved' : null, met, ss, chrom: cs ? cs.state : null, term: side, termLen: k, formula: f, mono: fMono(f), mass: fAvg(f), label: labs.join(', '), short: shs.join(' '), prior: dev, len: part.length, seq: str });
     };
     const maxN = tri >= 0 ? Math.min(K, tri - 1) : K, maxC = tri >= 0 ? Math.min(K, ch.length - (tri + 3) - 1) : K;
     for (let k = 1; k <= maxN; k++) mk(ch.slice(k), 'N', k);
@@ -2262,9 +2339,15 @@ function gceStats(peaks, opts = {}) {
   const W = [], seq = (opts.seq || '').toUpperCase(), sites = [];
   for (let i = 0; i < seq.length; i++) if (seq[i] === 'X') sites.push(i);
   const lastSite = sites.length ? sites[sites.length - 1] : -1;
-  const tag = /H{6,}/.exec(seq);
-  if (tag && lastSite >= 0 && tag.index > lastSite)
-    W.push({ k: 'tag', t: `The His-tag at residues ${tag.index + 1}–${tag.index + tag[0].length} sits after the ncAA codon, so a chain terminated at the codon carries no tag. If this sample was purified by IMAC, the terminated species was removed before the measurement and the suppression efficiency below is an artefact of the purification, not of the suppression. Measure it on the clarified lysate, or on a construct whose tag precedes the site.` });
+  // every affinity tag, not just a His-tag: a chain terminated at the codon keeps only the tags that
+  // precede it, and a tag it has lost means affinity capture removed that species before the run
+  const ti = typeof findTags === 'function' ? findTags(seq) : { tags: [] };
+  const lostOnTrunc = ti.tags.filter(t => t.k === 'affinity' && lastSite >= 0 && t.start > lastSite + 1);
+  const keptOnTrunc = ti.tags.filter(t => t.k === 'affinity' && lastSite >= 0 && t.end <= lastSite);
+  if (lostOnTrunc.length && !keptOnTrunc.length)
+    W.push({ k: 'tag', t: `The ${lostOnTrunc.map(t => `${t.n} tag at residues ${t.start}–${t.end}`).join(' and ')} sits after the ncAA codon, and no affinity tag precedes it, so a chain terminated at the codon carries no tag at all. If this sample was affinity-purified (${lostOnTrunc[0].m}), that species was removed before the measurement and the suppression efficiency below is an artefact of the purification rather than of the suppression. Measure it on clarified lysate, or move a tag in front of the site.` });
+  else if (lostOnTrunc.length && keptOnTrunc.length)
+    W.push({ k: 'tagok', t: `The ${keptOnTrunc.map(t => t.n).join(' and ')} tag precedes the ncAA codon, so a chain terminated at the codon still binds ${keptOnTrunc[0].m} and survives purification. Suppression efficiency is measurable here, though the terminated chain also lacks the ${lostOnTrunc.map(t => t.n).join(' and ')} that follows the site.` });
   const tSp = (opts.species || []).filter(s => s.ncaaState === 'truncated');
   if (tSp.length) {
     const lo = opts.massMin, hi = opts.massMax, inRange = tSp.filter(s => s.mass >= lo && s.mass <= hi);
@@ -2983,7 +3066,7 @@ $('runBtn').addEventListener('click', runDeconv);
 $('stopBtn').addEventListener('click', () => { st.stop = true; });
 
 // ---------- sequence → expected species ----------
-const seqState = { species: [], sites: [], ncaa: [], showAll: false, err: '' };
+const seqState = { species: [], sites: [], ncaa: [], tags: null, showAll: false, err: '' };
 $('misAA').innerHTML = [['Q', 'Gln'], ['Y', 'Tyr'], ['F', 'Phe'], ['W', 'Trp'], ['K', 'Lys']].map(([a, n]) => `<label class="chk"><input type="checkbox" data-aa="${a}" ${'QYF'.includes(a) ? 'checked' : ''}> ${a} (${n})</label>`).join('');
 // chromophore pseudo-entries are left out: chromophore maturation has its own option (section 0)
 function ncaaList() {
@@ -3031,10 +3114,47 @@ function drawSmiles(k) {
     SmilesDrawer.parse(smi, tree => { cv.hidden = false; d.draw(tree, cv, dark ? 'dark' : 'light', false); cv.style.width = w + 'px'; cv.style.height = 'auto'; }, () => { cv.hidden = true; });
   } catch { cv.hidden = true; }
 }
+// a species that no longer carries an affinity tag would have been washed away before the run, so
+// its absence from the spectrum is evidence about the purification, not about what the cells made
+function tagNote(s) {
+  if (!seqState.tags || !s.span) return '';
+  const k = tagsKept(seqState.tags, s.span[0], s.span[1]);
+  if (!k.anyAffinity) return '';
+  if (k.lost.length && !k.kept.length && !k.weak.length)
+    return `<br><span style="color:var(--bad)">loses the ${k.lost.map(t => t.n).join(' and ')} — affinity purification (${esc(k.lost[0].m)}) removed this species before the measurement, so its absence here is not evidence that it was not made</span>`;
+  if (k.weak.length && !k.kept.length)
+    return `<br><span class="mut">only ${k.weak.map(t => `${t.left} of the ${t.n} histidines`).join(' and ')} left: still binds ${esc(k.weak[0].m)}, but more weakly, so this species may be under-represented after purification</span>`;
+  return '';
+}
+function renderTags(seq) {
+  const box = $('tagBox');
+  if (!seq) { box.hidden = true; seqState.tags = null; return; }
+  const ti = findTags(seq); seqState.tags = ti;
+  const sites = []; for (let i = 0; i < seq.length; i++) if (seq[i] === 'X') sites.push(i + 1);
+  if (!ti.tags.length && !ti.sites.length) { box.hidden = true; return; }
+  box.hidden = false;
+  const L = seq.length, pc = n => (n - 1) / L * 100, w = n => Math.max(0.6, n / L * 100);
+  $('tagTrack').innerHTML =
+    ti.tags.map(t => `<i class="tag" style="left:${pc(t.start)}%;width:${w(t.end - t.start + 1)}%" title="${esc(t.n)} ${t.start}–${t.end}"></i>${(() => { const c = (pc(t.start) + pc(t.end)) / 2; const tr = c < 25 ? 'translate(0,-50%)' : c > 75 ? 'translate(-100%,-50%)' : 'translate(-50%,-50%)';
+      return `<b style="left:${c < 25 ? pc(t.start) : c > 75 ? Math.min(100, pc(t.end) + w(t.end - t.start + 1) * 0) : c}%;transform:${tr}">${esc(t.n)}</b>`; })()}`).join('') +
+    ti.sites.map(c => `<i class="cut" style="left:${pc(c.cut)}%" title="${esc(c.n)} cuts after ${c.cut}"></i>`).join('') +
+    sites.map(p => `<i class="site" style="left:${pc(p)}%" title="ncAA site, residue ${p}"></i>`).join('');
+  const lastSite = sites.length ? sites[sites.length - 1] : 0;
+  const rows = ti.tags.map(t => {
+    const before = lastSite && t.end < lastSite, after = lastSite && t.start > lastSite;
+    const note = t.k !== 'affinity' ? ' — not a purification handle' :
+      after ? ` — <span class="lost">after the ncAA codon: a chain terminated at the codon carries no tag and affinity purification removes it</span>` :
+      before ? ' — before the ncAA codon, so a chain terminated at the codon still carries it and survives purification' : '';
+    return `<div><b>${esc(t.n)}</b> · residues ${t.start}–${t.end} · ${t.loc} · ${esc(t.m)}${note}</div>`;
+  });
+  for (const c of ti.sites) rows.push(`<div class="mut">${esc(c.n)} site at residues ${c.start}–${c.end}, cuts after ${c.cut}${c.inTag ? ` (part of the ${esc(c.inTag.n)} tag, not a separate site)` : ''}</div>`);
+  if (!ti.tags.some(t => t.k === 'affinity')) rows.unshift('<div class="mut">No purification tag found, so every species is judged on the spectrum alone: nothing was removed by affinity capture before the measurement.</div>');
+  $('tagList').innerHTML = rows.join('');
+}
 function updateSeq() {
   const seq = cleanSeq($('seq').value);
   seqState.species = []; seqState.err = '';
-  renderSites(seq);
+  renderSites(seq); renderTags(seq);
   if (!seq) { $('seqInfo').textContent = 'Optional. With a sequence, expected species are generated and peaks are annotated automatically.'; $('spPanel').hidden = true; reassign(); return; }
   const bad = checkSeq(seq);
   if (bad) { seqState.err = `Unknown residue "${bad.a}" at position ${bad.pos}.`; $('seqInfo').textContent = seqState.err; $('spPanel').hidden = true; reassign(); return; }
@@ -3095,7 +3215,7 @@ function renderSpecies() {
   const fmtObs = (list, strong) => list.map(e => `${strong ? '' : '('}peak ${e.peak}: ${fmt(e.q.avg, 2)} Da, ${e.h.err >= 0 ? '+' : ''}${Number.isFinite(e.h.ppm) && e.q.mod.monoMatches && e.q.mod.monoMatches.includes(e.h) ? e.h.ppm.toFixed(1) + ' ppm' : e.h.err.toFixed(2) + ' Da'}${e.mods ? ' + ' + esc(e.mods) : ''}${strong && tot > 0 ? ` · ${(e.q.area / tot * 100).toFixed(1)}% of area` : ''}${strong ? '' : ')'}`).join('<br>');
   $('spBody').innerHTML = idx.map(i => { const s = sp[i], o = obs.get(s), t = tent.get(s), p = poss.get(s);
     const cell = o ? '<span class="chip">observed</span><br>' + fmtObs(o, true) : t ? '<span class="chip t">tentative</span><br>' + fmtObs(t, true) : p ? '<span class="chip p">possible</span><br>' + fmtObs(p, false) : (st.res ? '–' : '');
-    return `<tr class="${s.main ? 'main' : ''} ${o ? 'obs' : t ? 'tent' : p ? 'poss' : ''}"><td>${i + 1}</td><td>${esc(s.label)}${s.main ? ' (expected)' : ''}</td><td class="ob">${cell}</td><td>${fmt(s.mass, 2)}</td><td>${s.mono ? fmt(s.mono, 4) : '–'}</td><td>${i ? (s.mass - main.mass >= 0 ? '+' : '') + fmt(s.mass - main.mass, 2) : '–'}</td><td>${s.len}</td></tr>`; }).join('');
+    return `<tr class="${s.main ? 'main' : ''} ${o ? 'obs' : t ? 'tent' : p ? 'poss' : ''}"><td>${i + 1}</td><td>${esc(s.label)}${s.main ? ' (expected)' : ''}${tagNote(s)}</td><td class="ob">${cell}</td><td>${fmt(s.mass, 2)}</td><td>${s.mono ? fmt(s.mono, 4) : '–'}</td><td>${i ? (s.mass - main.mass >= 0 ? '+' : '') + fmt(s.mass - main.mass, 2) : '–'}</td><td>${s.len}</td></tr>`; }).join('');
 }
 $('spSort').addEventListener('change', renderSpecies);
 $('spAll').addEventListener('click', () => { seqState.showAll = !seqState.showAll; renderSpecies(); });
@@ -3646,6 +3766,7 @@ function buildReport() {
   rows.push(`<h2>Peaks</h2><table><tr><th>#</th><th>Average (Da)</th><th>± SD (n)</th><th>Mono (Da)</th><th>Area %</th><th>Charges</th><th class="l">Assignment</th></tr>${P.map((p, i) => `<tr><td>${i + 1}</td><td>${fmt(p.avg, 2)}</td><td>${sdTxt(p)}</td><td>${Number.isFinite(p.mono) ? fmt(p.mono, 4) : '–'}</td><td>${p.pct.toFixed(1)}</td><td>${e(p.zText)}</td><td class="l">${p.mod ? e(modText(p.mod)) : '–'}${p.flag ? '<br><span class="mut">' + e(p.flag) + '</span>' : ''}</td></tr>`).join('')}</table>`);
   if (st.gfit) rows.push(`<h2>Gaussian fit (${fmt(st.gfit.range[0], 0)}–${fmt(st.gfit.range[1], 0)} Da)</h2><table><tr><th>#</th><th>Centre (Da)</th><th>± SE (formal)</th><th>FWHM (Da)</th><th>Area (%)</th></tr>${st.gfit.comps.map((c, i) => `<tr><td>${i + 1}</td><td>${fmt(c.mu, 2)}</td><td>${Number.isFinite(c.muSE) ? c.muSE.toFixed(2) : '–'}</td><td>${c.fwhm.toFixed(2)}</td><td>${c.pct.toFixed(1)}</td></tr>`).join('')}</table><div class="mut">${st.gfit.shared ? 'Shared width' : 'Independent widths'}; R² ${st.gfit.r2.toFixed(4)}. Area % is within the fitted range.</div>`);
   if (st.ladder) rows.push(`<h2>Adduct ladders</h2>${st.ladder.steps.length ? `<table><tr><th>Step Δ (Da)</th><th>Lighter peaks linked</th><th class="l">Pairs</th><th class="l">Matches</th></tr>${st.ladder.steps.map(t => `<tr><td>${t.d >= 0 ? '+' : ''}${t.d.toFixed(2)}</td><td>${t.n}${t.chain ? ' (chain)' : ''}</td><td class="l">${t.pairs.slice(0, 8).map(([a, b]) => `${a + 1}→${b + 1}`).join(', ')}</td><td class="l">${e(t.name || 'unknown')}</td></tr>`).join('')}</table>` : '<div>No recurring mass difference between peaks.</div>'}`);
+  if (seqState.tags && seqState.tags.tags.length) rows.push(`<h2>Purification tags</h2><table><tr><th class="l">Tag</th><th>Residues</th><th class="l">Location</th><th class="l">Captured by</th></tr>${seqState.tags.tags.map(t => `<tr><td class="l">${e(t.n)}</td><td>${t.start}–${t.end}</td><td class="l">${t.loc}</td><td class="l">${e(t.m)}</td></tr>`).join('')}</table>${seqState.tags.sites.length ? `<p class="mut">${e('Cleavage sites: ' + seqState.tags.sites.map(c => `${c.n} after residue ${c.cut}${c.inTag ? ` (inside the ${c.inTag.n} tag)` : ''}`).join('; '))}</p>` : ''}<p class="mut">${e('A species that no longer carries an affinity tag was removed before the measurement if the sample was affinity-purified, so its absence from the spectrum is evidence about the purification and not about what was made.')}</p>`);
   if (st.solv) rows.push(`<h2>Unknown residue at the ncAA site</h2><p class="mut">${e(`Searched against ${st.solv.nCand} candidate residue masses at ±${st.solv.tol} Da; about ${st.solv.chance.toFixed(1)} fall within that tolerance of any given mass by chance alone. The implied residue mass assumes the backbone is the expected product.`)}</p><table><tr><th>Peak</th><th>Mass (Da)</th><th>Site</th><th>Implied residue (Da)</th><th class="l">Closest candidates (Δ Da)</th></tr>${st.solv.rows.map(r => `<tr><td>${r.peak}</td><td>${fmt(r.mass, 2)}</td><td>${r.site || '—'}</td><td>${fmt(r.implied, 3)}</td><td class="l">${r.hits.map(h => `${e(h.name)} (${h.d >= 0 ? '+' : ''}${h.d.toFixed(3)})`).join('<br>')}${r.note ? `<span class="mut">${e(r.note)}</span>` : ''}</td></tr>`).join('')}</table>`);
   if (st.gce) rows.push(`<h2>Genetic code expansion</h2><table><tr><th class="l">Measure</th><th>Value</th><th class="l">Definition</th></tr>${st.gce.metrics.map(m => `<tr><td class="l">${e(m.label)}</td><td>${m.value === null ? 'n/a' : m.value.toFixed(1) + '%'}</td><td class="l">${e(m.hint)} — ${e(m.basis)}</td></tr>`).join('')}</table><div style="margin-top:8px">${st.gce.rows.map(r => `<div class="bar"><span>${e(r.label)}</span><span><i style="width:${r.pct.toFixed(1)}%"></i></span><span>${r.pct.toFixed(1)}%</span></div>`).join('')}</div>${st.gce.warnings.map(w => `<p class="mut">${e(w.t)}</p>`).join('')}`);
   if (st.comp && st.comp.length) rows.push(`<h2>Composition (from peak areas)</h2>${st.comp.map(g => `<div><b>${e(g.title)}</b>${g.rows.map(r => `<div class="bar"><span>${e(r.label)}</span><span><i style="width:${r.pct.toFixed(1)}%"></i></span><span>${r.pct.toFixed(1)}%</span></div>`).join('')}</div>`).join('')}<div class="mut">Assumes equal ionisation and detection of all species (semi-quantitative). Counts ${$('compTent').checked ? 'confident and tentative' : 'only confident'} assignments; harmonic artefacts excluded from the total.</div>`);
