@@ -33,6 +33,10 @@ Everything runs client-side; data never leave the browser.
 
 Assignments from intact mass are hypotheses: isobaric alternatives cannot be distinguished and should be confirmed by MS/MS or orthogonal data.
 
+## Algorithm
+
+Charge-smoothed Richardson–Lucy iteration on a charge × mass grid ([Richardson 1972](https://doi.org/10.1364/JOSA.62.000055), [Lucy 1974](https://doi.org/10.1086/111605)), with smoothing along the charge axis following UniDec ([Marty et al. 2015](https://doi.org/10.1021/acs.analchem.5b00140)) to suppress harmonic solutions. Isotope distributions use the averagine model ([Senko et al. 1995](https://doi.org/10.1016/1044-0305%2895%2900017-8)); assignment p-values adapt target–decoy estimation ([Elias & Gygi 2007](https://doi.org/10.1038/nmeth1019)) with Benjamini–Hochberg q-values ([Benjamini & Hochberg 1995](https://doi.org/10.1111/j.2517-6161.1995.tb02031.x)). The user guide's [algorithm section](https://elwy-abdelkader.github.io/promass_ipma/docs/guide.html#method) has the full list and what each is used for.
+
 ## Figure axes
 
 The zero-charge mass spectrum can plot its y axis either as relative intensity in per cent (the default) or normalised to 1 with the title **Intensity**. The choice applies to the on-screen figure and to the SVG and PNG exports, in both the screen and journal figure styles.

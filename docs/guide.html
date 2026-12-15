@@ -69,6 +69,7 @@ footer{max-width:1100px;margin:0 auto;padding:0 22px 60px;color:var(--mut);font-
 <li><a href="#solver">7 · Investigating an unassigned peak</a></li>
 <li><a href="#report">8 · Reporting and export</a></li>
 <li><a href="#reference">9 · Checking the tool against a known answer</a></li>
+<li><a href="#method">10 · The algorithm, and what to cite</a></li>
 <li><a href="#trouble">Troubleshooting</a></li>
 </ol></nav>
 
@@ -230,6 +231,27 @@ footer{max-width:1100px;margin:0 auto;padding:0 22px 60px;color:var(--mut);font-
 <p>The repository includes a reference spectrum in <code>reference/</code> whose composition was declared before the file was built, so a pipeline can be told it is wrong rather than merely different. It contains full-length protein with the ncAA, termination at the amber codon, two near-cognate misincorporations, an ncAA whose side chain has reacted, a ragged truncation, a sodium adduct and a gluconoylated form.</p>
 <p>Load it, follow the settings in <code>reference/README.md</code>, and compare against <code>ground_truth.json</code>. The current version recovers every species within 0.13 Da and every abundance within 0.19 percentage points. Running it is also the fastest way to learn the interface on data where you already know the answer.</p>
 <div class="note"><b>Two abundance columns.</b> The ground truth reports both the composition the file was built from and what the acquired <i>m/z</i> range actually contains. About 92 % of each large species falls inside the window against roughly 60 % of the 4 kDa terminated chain, so light species are under-counted before any processing happens. That is a property of real measurements too, reproduced deliberately.</div>
+</section>
+
+<section id="method">
+<h2>10 · The algorithm, and what to cite</h2>
+<p>Deconvolution runs a <b>charge-smoothed Richardson–Lucy iteration on a charge × mass grid</b>. The grid holds a candidate intensity for every pairing of a neutral mass with a charge state; each iteration compares the spectrum that grid would produce against the measured one and multiplies the grid by the ratio, under a Gaussian peak shape. Between iterations the grid is smoothed along the charge axis, by a weighted geometric mean of each cell with its neighbours at <i>z</i>±1. That smoothing is what suppresses the harmonic solutions — the spurious grids at one half or one third of the true mass that fit the data almost as well — because a real protein carries a continuous run of adjacent charge states and a harmonic does not.</p>
+<p>A peak's mass is then the intensity-weighted centroid across its charge states, and the spread of the per-charge masses, after outlier rejection, becomes the standard deviation reported next to it.</p>
+<h3>Primary sources</h3>
+<table>
+<tr><th>Used for</th><th>Reference</th></tr>
+<tr><td>the iterative deconvolution itself</td><td>Richardson 1972, <i>Bayesian-based iterative method of image restoration</i>, J. Opt. Soc. Am. 62, 55–59. <a href="https://doi.org/10.1364/JOSA.62.000055">10.1364/JOSA.62.000055</a><br>Lucy 1974, <i>An iterative technique for the rectification of observed distributions</i>, Astron. J. 79, 745. <a href="https://doi.org/10.1086/111605">10.1086/111605</a></td></tr>
+<tr><td>charge smoothing on a charge × mass grid, which this implementation follows</td><td>Marty, Baldwin, Marklund, Hochberg, Benesch &amp; Robinson 2015, <i>Bayesian deconvolution of mass and ion mobility spectra: from binary interactions to polydisperse ensembles</i> (UniDec), Anal. Chem. 87, 4370–4376. <a href="https://doi.org/10.1021/acs.analchem.5b00140">10.1021/acs.analchem.5b00140</a></td></tr>
+<tr><td>charge-state deconvolution of electrospray spectra, the problem itself</td><td>Mann, Meng &amp; Fenn 1989, <i>Interpreting mass spectra of multiply charged ions</i>, Anal. Chem. 61, 1702–1708. <a href="https://doi.org/10.1021/ac00190a023">10.1021/ac00190a023</a><br>Zhang &amp; Marshall 1998, <i>A universal algorithm for fast and automated charge state deconvolution of electrospray mass-to-charge ratio spectra</i> (ZSCORE, later MagTran), J. Am. Soc. Mass Spectrom. 9, 225–233. <a href="https://doi.org/10.1016/S1044-0305%2897%2900284-5">10.1016/S1044-0305(97)00284-5</a></td></tr>
+<tr><td>the isotope distribution used by the isotopic-distribution panel and by the reference generator</td><td>Senko, Beu &amp; McLafferty 1995, <i>Determination of monoisotopic masses and ion populations for large biomolecules from resolved isotopic distributions</i> (the averagine model), J. Am. Soc. Mass Spectrom. 6, 229–233. <a href="https://doi.org/10.1016/1044-0305%2895%2900017-8">10.1016/1044-0305(95)00017-8</a></td></tr>
+<tr><td>the decoy p-value attached to each assignment</td><td>Elias &amp; Gygi 2007, <i>Target-decoy search strategy for increased confidence in large-scale protein identifications by mass spectrometry</i>, Nat. Methods 4, 207–214. <a href="https://doi.org/10.1038/nmeth1019">10.1038/nmeth1019</a></td></tr>
+<tr><td>the q-values that correct those p-values for multiple testing</td><td>Benjamini &amp; Hochberg 1995, <i>Controlling the false discovery rate: a practical and powerful approach to multiple testing</i>, J. R. Stat. Soc. B 57, 289–300. <a href="https://doi.org/10.1111/j.2517-6161.1995.tb02031.x">10.1111/j.2517-6161.1995.tb02031.x</a></td></tr>
+</table>
+<div class="note"><b>Two of these are adaptations, not implementations.</b> The decoy step does not search a decoy database: it scores each observed mass against a few hundred masses the sequence cannot produce, and takes the p-value from where the real match falls among them. The idea is Elias and Gygi's; the construction is not theirs. Likewise, the charge smoothing follows UniDec's treatment of the charge axis, but this is a Richardson–Lucy iteration rather than UniDec's Bayesian scheme, and nothing here reproduces UniDec's code.</div>
+<h3>Citing the tool</h3>
+<p>There is no paper for it yet, so cite the software with its version, which is the only thing that pins the numbers:</p>
+<p style="padding-left:18px"><i>ProMass IPMA, version 1.16.0. https://elwy-abdelkader.github.io/promass_ipma/</i></p>
+<p>The version also appears in the footer of the tool, in every exported report, and in the genetic code expansion reporting block.</p>
 </section>
 
 <section id="trouble">
