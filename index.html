@@ -418,7 +418,7 @@ tbody tr{cursor:pointer}
 </footer>
 
 <script>
-const APP_VERSION = 'v1.16.0', APP_DATE = '2026-12-15', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
+const APP_VERSION = 'v1.17.0', APP_DATE = '2026-12-15', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
 document.getElementById('appVer').textContent = `Version ${APP_VERSION} (${APP_DATE})`;
 </script>
 <script id="coreScript">
@@ -855,6 +855,22 @@ function makeExample(o) {
   for (let i = 0; i < n; i++) y[i] = Math.max(0, y[i] / mx * 1e6 + (o.noise || 0) * 1e6 * (rnd() - 0.5) * 2 + (o.baseline || 0) * 1e6);
   return { mz: x, y };
 }
+
+// ---------- Methods and their sources ----------
+// Kept here so the page, the exported report and the reporting block all cite the same list: a
+// methods section assembled from a report should not have to be reconciled with the user guide.
+const ALGORITHM_NOTE = 'Charge states were deconvolved by a charge-smoothed Richardson-Lucy iteration on a charge x mass grid under a Gaussian peak shape, with smoothing along the charge axis between iterations to suppress harmonic solutions. Each mass is the intensity-weighted centroid of its charge states, and the quoted standard deviation is the spread of the per-charge masses after outlier rejection.';
+const METHOD_REFS = [
+  { use: 'iterative deconvolution', cite: 'Richardson WH (1972) Bayesian-based iterative method of image restoration. J Opt Soc Am 62:55-59', doi: '10.1364/JOSA.62.000055' },
+  { use: 'iterative deconvolution', cite: 'Lucy LB (1974) An iterative technique for the rectification of observed distributions. Astron J 79:745', doi: '10.1086/111605' },
+  { use: 'charge smoothing on a charge x mass grid (approach followed, not an implementation of it)', cite: 'Marty MT, Baldwin AJ, Marklund EG, Hochberg GKA, Benesch JLP, Robinson CV (2015) Bayesian deconvolution of mass and ion mobility spectra: from binary interactions to polydisperse ensembles. Anal Chem 87:4370-4376', doi: '10.1021/acs.analchem.5b00140' },
+  { use: 'charge-state deconvolution of electrospray spectra', cite: 'Mann M, Meng CK, Fenn JB (1989) Interpreting mass spectra of multiply charged ions. Anal Chem 61:1702-1708', doi: '10.1021/ac00190a023' },
+  { use: 'charge-state deconvolution of electrospray spectra', cite: 'Zhang Z, Marshall AG (1998) A universal algorithm for fast and automated charge state deconvolution of electrospray mass-to-charge ratio spectra. J Am Soc Mass Spectrom 9:225-233', doi: '10.1016/S1044-0305(97)00284-5' },
+  { use: 'isotope distributions (averagine)', cite: 'Senko MW, Beu SC, McLafferty FW (1995) Determination of monoisotopic masses and ion populations for large biomolecules from resolved isotopic distributions. J Am Soc Mass Spectrom 6:229-233', doi: '10.1016/1044-0305(95)00017-8' },
+  { use: 'decoy p-values for assignments (idea adapted; no decoy database is searched)', cite: 'Elias JE, Gygi SP (2007) Target-decoy search strategy for increased confidence in large-scale protein identifications by mass spectrometry. Nat Methods 4:207-214', doi: '10.1038/nmeth1019' },
+  { use: 'q-values for multiple testing', cite: 'Benjamini Y, Hochberg Y (1995) Controlling the false discovery rate: a practical and powerful approach to multiple testing. J R Stat Soc B 57:289-300', doi: '10.1111/j.2517-6161.1995.tb02031.x' }
+];
+const doiUrl = d => 'https://doi.org/' + d.replace(/\(/g, '%28').replace(/\)/g, '%29');
 
 // ---------- Purification tags and cleavage sites ----------
 // Which tag a chain still carries decides whether it survives affinity purification, and therefore
@@ -3623,6 +3639,8 @@ function gceReportObject() {
   const o = {
     standard: 'ProMass IPMA genetic code expansion report v1',
     software: { name: 'ProMass IPMA', version: APP_VERSION, released: APP_DATE, url: 'https://elwy-abdelkader.github.io/promass_ipma/', deterministic: true },
+    algorithm: ALGORITHM_NOTE,
+    citations: METHOD_REFS.map(r => ({ for: r.use, reference: r.cite, doi: r.doi, url: doiUrl(r.doi) })),
     generated: new Date().toISOString(),
     source: { file: fm.name || null, bytes: fm.size || null, sha256: fm.sha256 || null,
       retention_window_min: st.rtWin ? st.rtWin.map(v => +v.toFixed(3)) : null, scan_range: st.scanWin || null,
@@ -3665,7 +3683,9 @@ function gceReportText() {
   if (o.metrics) { L.push('Measured values (each percentage is an area ratio; the definition and the two areas are given so the figure can be compared with one from another laboratory):');
     for (const k of Object.keys(o.metrics)) { const m = o.metrics[k]; L.push(`  ${m.label}: ${m.percent === null ? 'not measurable' : m.percent + '%'} — ${o.definitions[k]}; ${m.basis}.`); }
     L.push(`  Unassigned peak area: ${o.unassigned_pct}%.`, ''); }
-  if (o.caveats.length) { L.push('Caveats raised automatically by the software for this sample:'); o.caveats.forEach(c => L.push('  - ' + c)); }
+  if (o.caveats.length) { L.push('Caveats raised automatically by the software for this sample:'); o.caveats.forEach(c => L.push('  - ' + c));  L.push(''); }
+  L.push('Methods: ' + o.algorithm, '', 'Cite:');
+  o.citations.forEach(c => L.push(`  ${c.reference}. https://doi.org/${c.doi}   [${c.for}]`));
   return L.join('\n');
 }
 function renderSolver() {
@@ -3884,6 +3904,7 @@ function buildReport() {
   rows.push(`<h2>Peaks</h2><table><tr><th>#</th><th>Average (Da)</th><th>± SD (n)</th><th>Mono (Da)</th><th>Area %</th><th>Charges</th><th class="l">Assignment</th></tr>${P.map((p, i) => `<tr><td>${i + 1}</td><td>${fmt(p.avg, 2)}</td><td>${sdTxt(p)}</td><td>${Number.isFinite(p.mono) ? fmt(p.mono, 4) : '–'}</td><td>${p.pct.toFixed(1)}</td><td>${e(p.zText)}</td><td class="l">${p.mod ? e(modText(p.mod)) : '–'}${p.flag ? '<br><span class="mut">' + e(p.flag) + '</span>' : ''}</td></tr>`).join('')}</table>`);
   if (st.gfit) rows.push(`<h2>Gaussian fit (${fmt(st.gfit.range[0], 0)}–${fmt(st.gfit.range[1], 0)} Da)</h2><table><tr><th>#</th><th>Centre (Da)</th><th>± SE (formal)</th><th>FWHM (Da)</th><th>Area (%)</th></tr>${st.gfit.comps.map((c, i) => `<tr><td>${i + 1}</td><td>${fmt(c.mu, 2)}</td><td>${Number.isFinite(c.muSE) ? c.muSE.toFixed(2) : '–'}</td><td>${c.fwhm.toFixed(2)}</td><td>${c.pct.toFixed(1)}</td></tr>`).join('')}</table><div class="mut">${st.gfit.shared ? 'Shared width' : 'Independent widths'}; R² ${st.gfit.r2.toFixed(4)}. Area % is within the fitted range.</div>`);
   if (st.ladder) rows.push(`<h2>Adduct ladders</h2>${st.ladder.steps.length ? `<table><tr><th>Step Δ (Da)</th><th>Lighter peaks linked</th><th class="l">Pairs</th><th class="l">Matches</th></tr>${st.ladder.steps.map(t => `<tr><td>${t.d >= 0 ? '+' : ''}${t.d.toFixed(2)}</td><td>${t.n}${t.chain ? ' (chain)' : ''}</td><td class="l">${t.pairs.slice(0, 8).map(([a, b]) => `${a + 1}→${b + 1}`).join(', ')}</td><td class="l">${e(t.name || 'unknown')}</td></tr>`).join('')}</table>` : '<div>No recurring mass difference between peaks.</div>'}`);
+  rows.push(`<h2>Methods and citations</h2><p>${e(ALGORITHM_NOTE)}</p><p class="mut">${e(`Produced by ProMass IPMA ${APP_VERSION} (${APP_DATE}), https://elwy-abdelkader.github.io/promass_ipma/. The pipeline has no random component: the same file processed with the parameters above reproduces these numbers exactly.`)}</p><table><tr><th class="l">Used for</th><th class="l">Reference</th></tr>${METHOD_REFS.map(r => `<tr><td class="l">${e(r.use)}</td><td class="l">${e(r.cite)}. <a href="${doiUrl(r.doi)}">${e(r.doi)}</a></td></tr>`).join('')}</table>`);
   if (seqState.tags && seqState.tags.tags.length) rows.push(`<h2>Purification tags</h2><table><tr><th class="l">Tag</th><th>Residues</th><th class="l">Location</th><th class="l">Captured by</th></tr>${seqState.tags.tags.map(t => `<tr><td class="l">${e(t.n)}</td><td>${t.start}–${t.end}</td><td class="l">${t.loc}</td><td class="l">${e(t.m)}</td></tr>`).join('')}</table>${seqState.tags.sites.length ? `<p class="mut">${e('Cleavage sites: ' + seqState.tags.sites.map(c => `${c.n} after residue ${c.cut}${c.inTag ? ` (inside the ${c.inTag.n} tag)` : ''}`).join('; '))}</p>` : ''}<p class="mut">${e('A species that no longer carries an affinity tag was removed before the measurement if the sample was affinity-purified, so its absence from the spectrum is evidence about the purification and not about what was made.')}</p>`);
   if (st.solv) rows.push(`<h2>Unknown residue at the ncAA site</h2><p class="mut">${e(`Searched against ${st.solv.nCand} candidate residue masses at ±${st.solv.tol} Da; about ${st.solv.chance.toFixed(1)} fall within that tolerance of any given mass by chance alone. The implied residue mass assumes the backbone is the expected product.`)}</p><table><tr><th>Peak</th><th>Mass (Da)</th><th>Site</th><th>Implied residue (Da)</th><th class="l">Closest candidates (Δ Da)</th></tr>${st.solv.rows.map(r => `<tr><td>${r.peak}</td><td>${fmt(r.mass, 2)}</td><td>${r.site || '—'}</td><td>${fmt(r.implied, 3)}</td><td class="l">${r.hits.map(h => `${e(h.name)} (${h.d >= 0 ? '+' : ''}${h.d.toFixed(3)})`).join('<br>')}${r.note ? `<span class="mut">${e(r.note)}</span>` : ''}</td></tr>`).join('')}</table>`);
   if (st.gce) rows.push(`<h2>Genetic code expansion</h2><table><tr><th class="l">Measure</th><th>Value</th><th class="l">Definition</th></tr>${st.gce.metrics.map(m => `<tr><td class="l">${e(m.label)}</td><td>${m.value === null ? 'n/a' : m.value.toFixed(1) + '%'}</td><td class="l">${e(m.hint)} — ${e(m.basis)}</td></tr>`).join('')}</table><div style="margin-top:8px">${st.gce.rows.map(r => `<div class="bar"><span>${e(r.label)}</span><span><i style="width:${r.pct.toFixed(1)}%"></i></span><span>${r.pct.toFixed(1)}%</span></div>`).join('')}</div>${st.gce.warnings.map(w => `<p class="mut">${e(w.t)}</p>`).join('')}`);

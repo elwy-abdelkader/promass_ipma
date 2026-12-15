@@ -313,6 +313,22 @@ function makeExample(o) {
   return { mz: x, y };
 }
 
+// ---------- Methods and their sources ----------
+// Kept here so the page, the exported report and the reporting block all cite the same list: a
+// methods section assembled from a report should not have to be reconciled with the user guide.
+const ALGORITHM_NOTE = 'Charge states were deconvolved by a charge-smoothed Richardson-Lucy iteration on a charge x mass grid under a Gaussian peak shape, with smoothing along the charge axis between iterations to suppress harmonic solutions. Each mass is the intensity-weighted centroid of its charge states, and the quoted standard deviation is the spread of the per-charge masses after outlier rejection.';
+const METHOD_REFS = [
+  { use: 'iterative deconvolution', cite: 'Richardson WH (1972) Bayesian-based iterative method of image restoration. J Opt Soc Am 62:55-59', doi: '10.1364/JOSA.62.000055' },
+  { use: 'iterative deconvolution', cite: 'Lucy LB (1974) An iterative technique for the rectification of observed distributions. Astron J 79:745', doi: '10.1086/111605' },
+  { use: 'charge smoothing on a charge x mass grid (approach followed, not an implementation of it)', cite: 'Marty MT, Baldwin AJ, Marklund EG, Hochberg GKA, Benesch JLP, Robinson CV (2015) Bayesian deconvolution of mass and ion mobility spectra: from binary interactions to polydisperse ensembles. Anal Chem 87:4370-4376', doi: '10.1021/acs.analchem.5b00140' },
+  { use: 'charge-state deconvolution of electrospray spectra', cite: 'Mann M, Meng CK, Fenn JB (1989) Interpreting mass spectra of multiply charged ions. Anal Chem 61:1702-1708', doi: '10.1021/ac00190a023' },
+  { use: 'charge-state deconvolution of electrospray spectra', cite: 'Zhang Z, Marshall AG (1998) A universal algorithm for fast and automated charge state deconvolution of electrospray mass-to-charge ratio spectra. J Am Soc Mass Spectrom 9:225-233', doi: '10.1016/S1044-0305(97)00284-5' },
+  { use: 'isotope distributions (averagine)', cite: 'Senko MW, Beu SC, McLafferty FW (1995) Determination of monoisotopic masses and ion populations for large biomolecules from resolved isotopic distributions. J Am Soc Mass Spectrom 6:229-233', doi: '10.1016/1044-0305(95)00017-8' },
+  { use: 'decoy p-values for assignments (idea adapted; no decoy database is searched)', cite: 'Elias JE, Gygi SP (2007) Target-decoy search strategy for increased confidence in large-scale protein identifications by mass spectrometry. Nat Methods 4:207-214', doi: '10.1038/nmeth1019' },
+  { use: 'q-values for multiple testing', cite: 'Benjamini Y, Hochberg Y (1995) Controlling the false discovery rate: a practical and powerful approach to multiple testing. J R Stat Soc B 57:289-300', doi: '10.1111/j.2517-6161.1995.tb02031.x' }
+];
+const doiUrl = d => 'https://doi.org/' + d.replace(/\(/g, '%28').replace(/\)/g, '%29');
+
 // ---------- Purification tags and cleavage sites ----------
 // Which tag a chain still carries decides whether it survives affinity purification, and therefore
 // whether its absence from the spectrum means it was not made or only that it was washed away.
@@ -380,7 +396,7 @@ function tagsKept(tagInfo, lo, hi) {
   return { kept, weak, lost, anyAffinity: aff.length > 0, purifiable: !aff.length || kept.length > 0 || weak.length > 0 };
 }
 
-if (typeof module !== 'undefined') module.exports = { PROTON, parseSpectrum, medianSpacing, preprocess, estimateFWHM, createEngine, pickPeaks, chargeProfile, makeExample, TAGS, CLEAVE, findTags, tagsKept };
+if (typeof module !== 'undefined') module.exports = { PROTON, parseSpectrum, medianSpacing, preprocess, estimateFWHM, createEngine, pickPeaks, chargeProfile, makeExample, TAGS, CLEAVE, findTags, tagsKept, METHOD_REFS, ALGORITHM_NOTE, doiUrl };
 
 // ---- Known modifications / adducts (AVERAGE mass shifts, Da) ----
 // Values from average atomic weights (C 12.0107, H 1.00794, N 14.0067, O 15.9994, S 32.065, P 30.973762, Na 22.98977, K 39.0983).
