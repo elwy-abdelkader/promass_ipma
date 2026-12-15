@@ -51,7 +51,7 @@ footer{max-width:1100px;margin:0 auto;padding:0 22px 60px;color:var(--mut);font-
 <header><div class="in">
 <h1>ProMass IPMA — user guide</h1>
 <p>Intact protein mass deconvolution from Thermo <code>.raw</code>, mzML and text files, with sequence-based assignment and genetic code expansion analysis. <a href="../index.html">Open the tool</a> · <a href="https://github.com/elwy-abdelkader/promass_ipma">Source</a></p>
-<p class="ver">Guide for <b>v1.15.0</b> · 15 December 2026. The tool prints its own version in its footer and in every report; if they differ, trust the tool.</p>
+<p class="ver">Guide for <b>v1.17.0</b> · 15 December 2026. The tool prints its own version in its footer and in every report; if they differ, trust the tool.</p>
 </div></header>
 <main>
 
@@ -250,7 +250,7 @@ footer{max-width:1100px;margin:0 auto;padding:0 22px 60px;color:var(--mut);font-
 <div class="note"><b>Two of these are adaptations, not implementations.</b> The decoy step does not search a decoy database: it scores each observed mass against a few hundred masses the sequence cannot produce, and takes the p-value from where the real match falls among them. The idea is Elias and Gygi's; the construction is not theirs. Likewise, the charge smoothing follows UniDec's treatment of the charge axis, but this is a Richardson–Lucy iteration rather than UniDec's Bayesian scheme, and nothing here reproduces UniDec's code.</div>
 <h3>Citing the tool</h3>
 <p>There is no paper for it yet, so cite the software with its version, which is the only thing that pins the numbers:</p>
-<p style="padding-left:18px"><i>ProMass IPMA, version 1.16.0. https://elwy-abdelkader.github.io/promass_ipma/</i></p>
+<p style="padding-left:18px"><i>ProMass IPMA, version 1.17.0. https://elwy-abdelkader.github.io/promass_ipma/</i></p>
 <p>The version also appears in the footer of the tool, in every exported report, and in the genetic code expansion reporting block.</p>
 <p>The references above are also carried by the tool itself: the exported HTML report ends with a <b>Methods and citations</b> section containing this table, and the genetic code expansion reporting block carries the same list as text and as JSON, each entry with its DOI and what it is used for. A methods paragraph can be assembled from a report without returning to this page.</p>
 </section>
