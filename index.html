@@ -145,7 +145,7 @@ label.chk input{width:18px;height:18px;accent-color:var(--acc)}
   <details class="box" open><summary>3 · Deconvolution</summary><div>
     <div class="row"><label>Mass min (Da)<input type="number" id="mMin" value="4000" step="any"></label><label>Mass max (Da)<input type="number" id="mMax" value="60000" step="any"></label></div>
     <div class="row"><label>Mass scale<select id="isoRes"><option value="avg">Average mass (isotopes unresolved)</option><option value="iso">Isotope-resolved (monoisotopic)</option></select><span class="h">resolved needs charge states whose isotope peaks are baseline separated</span></label></div>
-    <div class="row"><label>&nbsp;<button class="btn" id="fitRange" type="button">Fit range to sequence</button><span class="h">covers every expected species, truncations included</span></label><label>&nbsp;<span class="h" id="rangeHint"></span></label></div>
+    <div class="row"><label>&nbsp;<button class="btn" id="fitRange" type="button">Fit range to sequence</button> <button class="btn" id="resetDeconv" type="button">Reset settings</button><span class="h">covers every expected species, truncations included</span></label><label>&nbsp;<span class="h" id="rangeHint"></span></label></div>
     <div class="row"><label>Mass bin (Da)<input type="number" id="mStep" value="1" min="0.05" step="any"></label><label>Iterations<input type="number" id="iters" value="100" min="1" step="10"></label></div>
     <div class="row"><label>Charge min<input type="number" id="zMin" value="3" min="1" step="1"></label><label>Charge max<input type="number" id="zMax" value="80" min="1" step="1"></label></div>
     <div class="row">
@@ -425,7 +425,7 @@ tbody tr{cursor:pointer}
 </footer>
 
 <script>
-const APP_VERSION = 'v1.18.1', APP_DATE = '2026-12-15', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
+const APP_VERSION = 'v1.18.2', APP_DATE = '2026-12-15', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
 document.getElementById('appVer').textContent = `Version ${APP_VERSION} (${APP_DATE})`;
 </script>
 <script id="coreScript">
@@ -3246,6 +3246,7 @@ $('isoRes').addEventListener('change', () => {
     const wide = +$('mMax').value - +$('mMin').value;
     if (wide > 30000) setStatus(`Isotope-resolved mode over ${Math.round(wide / 1000)} kDa of mass range${ch.length ? ' (' + ch.join(', ') + ')' : ''}. Isotopes are rarely resolved above about 30 kDa, and a wide range at a fine mass bin fits noise: narrow the range, or press Fit range to sequence, before running.`, true);
     else if (ch.length) setStatus('Isotope-resolved mode: ' + ch.join(', ') + '. Switching back to average mass restores your previous values.');
+    else setStatus('Isotope-resolved mode. Iterations, mass bin and peak window are already set for it, so nothing changed; "Reset settings" puts every deconvolution setting back to its default.');
   } else if (isoPrev) {
     for (const k of F) $(k).value = isoPrev[k];
     isoPrev = null;
@@ -4356,6 +4357,20 @@ $('batchZip').addEventListener('click', async () => {
     try { const png = await pngFrom(svg, 1000, 600); files.push({ name: `${stem}/mass_spectrum.png`, data: new Uint8Array(await png.arrayBuffer()) }); } catch {}
   }
   save(`batch_results_${stamp()}.zip`, makeZip(files));
+});
+
+// ---------- defaults ----------
+// Every setting here is remembered between visits, so a value changed once — by hand or by
+// switching the mass scale — persists until something changes it back. This is that something.
+const DECONV_DEFAULTS = ['mMin', 'mMax', 'mStep', 'iters', 'zMin', 'zMax', 'fwhm', 'zSmooth', 'thresh', 'pThr', 'pWin', 'pFrac', 'smooth', 'base']
+  .map(id => [id, $(id) && ($(id).defaultValue !== undefined ? $(id).defaultValue : $(id).value)]);
+$('resetDeconv').addEventListener('click', () => {
+  for (const [id, v] of DECONV_DEFAULTS) if ($(id) && v !== undefined && v !== null && v !== '') $(id).value = v;
+  $('isoRes').value = 'avg'; isoPrev = null;
+  $('pkMassH').textContent = 'Average mass (Da)';
+  document.dispatchEvent(new Event('change'));
+  checkRange();
+  setStatus('Deconvolution settings back to their defaults: mass 4,000–60,000 Da, bin 1 Da, 100 iterations, charges 3–80, peak window 10 Da, average mass.');
 });
 
 // ---------- remember inputs ----------
