@@ -40,7 +40,8 @@ header p{margin:0;font-size:14px;opacity:.92;max-width:62ch}
 .run .grp{display:flex;flex-wrap:wrap;gap:6px}
 .run .stat{flex:1 1 280px;display:grid;gap:5px}
 .run .btn{min-height:38px}
-@media(max-width:600px){.run .in{padding:6px 12px;gap:6px}.run .btn{min-height:36px}.run .grp.sec .btn{padding:4px 9px;font-size:13px;min-height:34px}.run .w{display:none}.run .stat{order:3;flex-basis:100%;gap:3px}.run #status{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
+@media(max-width:600px){.run .in{padding:6px 12px;gap:6px}.run .btn{min-height:36px}.run .grp.sec .btn{padding:4px 9px;font-size:13px;min-height:34px}.run .w{display:none}.run .stat{order:3;flex-basis:100%;gap:3px}.run #status{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#status.warnline{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.45;padding:6px 0;display:block!important}}
 </style>
 <div class="run" role="region" aria-label="Run and session controls"><div class="in">
   <div class="grp"><button class="btn pri" id="runBtn" disabled>Run<span class="w"> deconvolution</span></button><button class="btn" id="stopBtn" disabled>Stop</button></div>
@@ -70,7 +71,7 @@ textarea{min-height:84px;font:13px/1.35 ui-monospace,Menlo,Consolas,monospace;re
 .btn:disabled{opacity:.5;cursor:default}
 .btns{display:flex;flex-wrap:wrap;gap:6px}
 .note{font-size:13px;color:var(--mut);margin:0;overflow-wrap:anywhere}
-.note.w{color:var(--warn)}
+.note.w,.note.warnline{color:var(--warn)}
 input[type=file]{font-size:14px;max-width:100%}
 label.chk{display:flex;gap:8px;align-items:center;color:var(--ink);font-size:14px;min-height:32px}
 label.chk input{width:18px;height:18px;accent-color:var(--acc)}
@@ -425,7 +426,7 @@ tbody tr{cursor:pointer}
 </footer>
 
 <script>
-const APP_VERSION = 'v1.18.4', APP_DATE = '2026-12-15', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
+const APP_VERSION = 'v1.18.5', APP_DATE = '2026-12-15', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
 document.getElementById('appVer').textContent = `Version ${APP_VERSION} (${APP_DATE})`;
 </script>
 <script id="coreScript">
@@ -2923,7 +2924,7 @@ function estimate(silent) {
     if (e.fwhm > 0 && Number.isFinite(e.fwhm)) { $('fwhm').value = +e.fwhm.toPrecision(3); if (!silent) setStatus(`Peak FWHM ≈ ${e.fwhm.toPrecision(3)} m/z, measured on the tallest peak (m/z ${e.at.toFixed(2)}) after pre-processing.`); }
   } catch (e) { setStatus(e.message, true); }
 }
-function setStatus(t, warn) { const s = $('status'); s.textContent = t; s.className = 'note' + (warn ? ' w' : ''); }
+function setStatus(t, warn) { const s = $('status'); s.textContent = t; s.title = t; s.className = 'note' + (warn ? ' warnline' : ''); if (warn) s.scrollIntoView({ block: 'nearest' }); }
 
 async function hashFile(f) {
   // SHA-256 of the file as loaded, so a reported number can be tied to the exact bytes it came from

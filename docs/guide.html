@@ -51,7 +51,7 @@ footer{max-width:1100px;margin:0 auto;padding:0 22px 60px;color:var(--mut);font-
 <header><div class="in">
 <h1>ProMass IPMA — user guide</h1>
 <p>Intact protein mass deconvolution from Thermo <code>.raw</code>, mzML and text files, with sequence-based assignment and genetic code expansion analysis. <a href="../index.html">Open the tool</a> · <a href="https://github.com/elwy-abdelkader/promass_ipma">Source</a></p>
-<p class="ver">Guide for <b>v1.18.4</b> · 15 December 2026. The tool prints its own version in its footer and in every report; if they differ, trust the tool.</p>
+<p class="ver">Guide for <b>v1.18.5</b> · 15 December 2026. The tool prints its own version in its footer and in every report; if they differ, trust the tool.</p>
 </div></header>
 <main>
 
@@ -103,6 +103,9 @@ footer{max-width:1100px;margin:0 auto;padding:0 22px 60px;color:var(--mut);font-
 <li><b>Press Fit range to sequence</b>, so the mass and charge range cover every species the sequence can produce.</li>
 <li><b>Press Run deconvolution.</b> Peaks appear with assignments, and the genetic code expansion panel fills in.</li>
 <li><b>Review the assignments and the caveats</b> before interpreting the metrics.</li>
+</ol>
+<p>Warnings and errors appear in the status line, the strip directly under the Run button, in orange. They wrap to as many lines as they need, so read the whole message before changing a setting — it usually names the two numbers that caused it.</p>
+<ol class="steps" style="counter-reset:s 6">
 </ol>
 <div class="note warn"><b>Before you believe a number</b>Check three things: that every expected species is inside the search range, that your purification would have kept the species you are trying to measure, and what fraction of the peak area went unassigned. All three are reported on the page, and any of them can turn a clean-looking percentage into an artefact.</div>
 <p>Everything below is detail on those six steps.</p>
@@ -261,7 +264,7 @@ footer{max-width:1100px;margin:0 auto;padding:0 22px 60px;color:var(--mut);font-
 <div class="note"><b>Two of these are adaptations, not implementations.</b> The decoy step does not search a decoy database: it scores each observed mass against a few hundred masses the sequence cannot produce, and takes the p-value from where the real match falls among them. The idea is Elias and Gygi's; the construction is not theirs. Likewise, the charge smoothing follows UniDec's treatment of the charge axis, but this is a Richardson–Lucy iteration rather than UniDec's Bayesian scheme, and nothing here reproduces UniDec's code.</div>
 <h3>Citing the tool</h3>
 <p>There is no paper for it yet, so cite the software with its version, which is the only thing that pins the numbers:</p>
-<p style="padding-left:18px"><i>ProMass IPMA, version 1.18.4. https://elwy-abdelkader.github.io/promass_ipma/</i></p>
+<p style="padding-left:18px"><i>ProMass IPMA, version 1.18.5. https://elwy-abdelkader.github.io/promass_ipma/</i></p>
 <p>The version also appears in the footer of the tool, in every exported report, and in the genetic code expansion reporting block.</p>
 <p>The references above are also carried by the tool itself: the exported HTML report ends with a <b>Methods and citations</b> section containing this table, and the genetic code expansion reporting block carries the same list as text and as JSON, each entry with its DOI and what it is used for. A methods paragraph can be assembled from a report without returning to this page.</p>
 </section>
