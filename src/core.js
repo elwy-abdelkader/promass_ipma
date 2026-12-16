@@ -127,6 +127,26 @@ function createEngine(x, y, p) {
   const LR = 128, lut = new Float64Array(3 * LR + 3);
   for (let i = 0; i < lut.length; i++) lut[i] = i <= 3 * LR ? Math.exp(-0.5 * (i / LR) ** 2) : 0;
   const sc = dx / sig * LR; // index-units -> lut index
+  // Isotope-resolved mode: the grid is over MONOISOTOPIC mass and each cell's kernel is the whole
+  // isotope envelope, not one Gaussian. On resolved data this is the correct forward model, and it
+  // separates species that merge once their envelopes are collapsed into an average-mass peak.
+  const iso = !!p.isoRes;
+  let pats = null, patTop = null;
+  if (iso) {
+    pats = new Array(B); patTop = new Int32Array(B);
+    for (let j = 0; j < B; j++) {
+      const mono = p.massMin + j * p.massStep, lam = mono / 111.1254 * 0.0555, d = poissonDist(lam);
+      let mx = 0, at = 0;
+      for (let t = 0; t < d.length; t++) if (d[t] > mx) { mx = d[t]; at = t; }
+      // keep the peaks that carry the envelope; the tails cost work and add nothing
+      let last = d.length - 1; while (last > at && d[last] < mx * 0.01) last--;
+      let first = 0; while (first < at && d[first] < mx * 0.01) first++;
+      const w = new Float64Array(last - first + 1);
+      for (let t = first; t <= last; t++) w[t - first] = d[t] / mx;
+      pats[j] = { w, first };            // first = index of the lightest isotope kept
+      patTop[j] = at - first;
+    }
+  }
   const M = Z * B;
   const lo = new Int32Array(M).fill(-1), hi = new Int32Array(M), ci = new Float64Array(M);
   const colsum = new Float64Array(M), inR = new Uint8Array(M), act = new Uint8Array(M);
@@ -135,27 +155,46 @@ function createEngine(x, y, p) {
   for (let zi = 0; zi < Z; zi++) {
     const z = p.zMin + zi;
     for (let j = 0; j < B; j++) {
-      const m = p.massMin + j * p.massStep, c = (m + z * PROTON) / z;
-      if (c < x0 || c > xN) continue;
+      const m = p.massMin + j * p.massStep;
+      const pw = iso ? pats[j].w : null, dIdx = iso ? ISO_DM / z / dx : 0;
+      // c is the lightest kept isotope; in average-mass mode it is the peak itself
+      const c = (m + (iso ? pats[j].first * ISO_DM : 0) + z * PROTON) / z;
+      const cTop = iso ? c + patTop[j] * ISO_DM / z : c;   // the most abundant isotope
+      if (cTop < x0 || cTop > xN) continue;
       const e = zi * B + j;
       inR[e] = 1;
       const cIdx = (c - x0) / dx;
-      if (p.thresh > 0 && y[Math.round(cIdx)] < p.thresh * ymax) continue;
-      let a = Math.max(0, Math.ceil((c - R - x0) / dx)), b = Math.min(N - 1, Math.floor((c + R - x0) / dx));
+      // the prefilter must look where the signal is: for a large protein the monoisotopic peak is
+      // a fraction of a per cent of the envelope, and testing there would reject every real cell
+      if (p.thresh > 0) { const ti = Math.round((cTop - x0) / dx); if (ti < 0 || ti >= N || y[ti] < p.thresh * ymax) continue; }
+      const span = iso ? (pw.length - 1) * dIdx : 0;
+      let a = Math.max(0, Math.ceil((c - R - x0) / dx)), b = Math.min(N - 1, Math.floor((c + span * dx + R - x0) / dx));
       if (b < a) { a = b = Math.round(cIdx); }
       let s = 0;
-      for (let k = a; k <= b; k++) s += lut[Math.min(lut.length - 1, Math.round(Math.abs(k - cIdx) * sc))];
+      for (let k = a; k <= b; k++) {
+        if (!iso) { s += lut[Math.min(lut.length - 1, Math.round(Math.abs(k - cIdx) * sc))]; continue; }
+        let v = 0;
+        for (let t = 0; t < pw.length; t++) { const d2 = Math.abs(k - (cIdx + t * dIdx)) * sc; if (d2 < lut.length - 1) v += pw[t] * lut[Math.round(d2)]; }
+        s += v;
+      }
       if (!(s > 0)) continue;
       lo[e] = a; hi[e] = b; ci[e] = cIdx; colsum[e] = s; act[e] = 1; work += b - a + 1;
     }
   }
   // cache kernel weights when affordable (Float32, <= ~160 MB)
   let W = null, off = null;
+  if (iso && work > 4e7) throw new Error('Isotope-resolved deconvolution of this range would be very slow. Narrow the mass range (Fit range to sequence), raise the mass bin, or narrow the charge range.');
   if (work <= 4e7) {
     W = new Float32Array(work); off = new Int32Array(M); let q = 0;
     for (let e = 0; e < M; e++) {
       if (!act[e]) continue; off[e] = q; const c = ci[e];
-      for (let k = lo[e]; k <= hi[e]; k++) W[q++] = lut[Math.min(lut.length - 1, Math.round(Math.abs(k - c) * sc))];
+      const pw = iso ? pats[e % B].w : null, dIdx = iso ? ISO_DM / (p.zMin + Math.floor(e / B)) / dx : 0;
+      for (let k = lo[e]; k <= hi[e]; k++) {
+        if (!iso) { W[q++] = lut[Math.min(lut.length - 1, Math.round(Math.abs(k - c) * sc))]; continue; }
+        let v = 0;
+        for (let t = 0; t < pw.length; t++) { const d2 = Math.abs(k - (c + t * dIdx)) * sc; if (d2 < lut.length - 1) v += pw[t] * lut[Math.round(d2)]; }
+        W[q++] = v;
+      }
     }
   }
   const F = new Float64Array(M);

@@ -33,6 +33,14 @@ Everything runs client-side; data never leave the browser.
 
 Assignments from intact mass are hypotheses: isobaric alternatives cannot be distinguished and should be confirmed by MS/MS or orthogonal data.
 
+## Isotope-resolved mode
+
+Where the charge states show baseline-separated isotope peaks, the mass scale can be switched from average mass to **isotope-resolved (monoisotopic)**: each charge state is modelled as its whole isotope envelope on a grid of monoisotopic mass, so species a few daltons apart separate instead of merging into one broad peak, and assignment runs against monoisotopic masses at the ppm tolerance. Switching the mode raises the iterations, narrows the mass bin and shrinks the peak window, because a resolved grid converges slowly and an average-mass peak window would swallow neighbouring species.
+
+## Construct library
+
+Save the sequence, the ncAA at each site, the chromophore and every expected-species setting under a name, and load it back for the next run of the same protein. Stored in the browser; **Export** and **Import** move the library between machines or share it with a collaborator, and an import never overwrites a construct already saved under the same name.
+
 ## Algorithm
 
 Charge-smoothed Richardson–Lucy iteration on a charge × mass grid ([Richardson 1972](https://doi.org/10.1364/JOSA.62.000055), [Lucy 1974](https://doi.org/10.1086/111605)), with smoothing along the charge axis following UniDec ([Marty et al. 2015](https://doi.org/10.1021/acs.analchem.5b00140)) to suppress harmonic solutions. Isotope distributions use the averagine model ([Senko et al. 1995](https://doi.org/10.1016/1044-0305%2895%2900017-8)); assignment p-values adapt target–decoy estimation ([Elias & Gygi 2007](https://doi.org/10.1038/nmeth1019)) with Benjamini–Hochberg q-values ([Benjamini & Hochberg 1995](https://doi.org/10.1111/j.2517-6161.1995.tb02031.x)). The user guide's [algorithm section](https://elwy-abdelkader.github.io/promass_ipma/docs/guide.html#method) has the full list and what each is used for.

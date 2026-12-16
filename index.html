@@ -86,6 +86,12 @@ label.chk input{width:18px;height:18px;accent-color:var(--acc)}
   <details class="box" open><summary>0 · Protein sequence</summary><div>
     <label><span>Sequence (one-letter code; mark each ncAA site with <b>X</b>)</span><textarea id="seq" spellcheck="false" placeholder="MGSSHHHHHHSSGENLYFQGS…"></textarea></label>
     <p class="note" id="seqInfo">Optional. With a sequence, expected species are generated and peaks are annotated automatically.</p>
+    <div class="row" id="libRow">
+      <label>Construct library<select id="cLib"><option value="">— saved constructs —</option></select></label>
+      <label>Name<input type="text" id="cLibName" placeholder="e.g. sfGFP-150TAG AzF"></label>
+      <label>&nbsp;<span class="tools" style="padding:0"><button class="btn" id="cLibSave" type="button">Save</button><button class="btn" id="cLibDel" type="button">Delete</button><button class="btn" id="cLibExp" type="button">Export</button><button class="btn" id="cLibImp" type="button">Import</button><input type="file" id="cLibFile" accept=".json,application/json" hidden></span></label>
+    </div>
+    <p class="hint" id="cLibInfo">Saved in this browser only: the sequence, the ncAA at each site, the chromophore, and every expected-species setting below. Export writes them to a file you can keep with the project or send to someone else.</p>
     <div id="tagBox" hidden><div id="tagTrack" class="track"></div><div id="tagList"></div></div>
     <div id="ncaaSites"></div>
     <div class="row"><label>N-terminal Met<select id="seqMet"><option value="auto">Auto (E. coli MetAP rule)</option><option value="keep">Retained</option><option value="remove">Removed</option><option value="removeAc">Removed + N-acetylated</option></select></label>
@@ -138,6 +144,7 @@ label.chk input{width:18px;height:18px;accent-color:var(--acc)}
 
   <details class="box" open><summary>3 · Deconvolution</summary><div>
     <div class="row"><label>Mass min (Da)<input type="number" id="mMin" value="4000" step="any"></label><label>Mass max (Da)<input type="number" id="mMax" value="60000" step="any"></label></div>
+    <div class="row"><label>Mass scale<select id="isoRes"><option value="avg">Average mass (isotopes unresolved)</option><option value="iso">Isotope-resolved (monoisotopic)</option></select><span class="h">resolved needs charge states whose isotope peaks are baseline separated</span></label></div>
     <div class="row"><label>&nbsp;<button class="btn" id="fitRange" type="button">Fit range to sequence</button><span class="h">covers every expected species, truncations included</span></label><label>&nbsp;<span class="h" id="rangeHint"></span></label></div>
     <div class="row"><label>Mass bin (Da)<input type="number" id="mStep" value="1" min="0.05" step="any"></label><label>Iterations<input type="number" id="iters" value="100" min="1" step="10"></label></div>
     <div class="row"><label>Charge min<input type="number" id="zMin" value="3" min="1" step="1"></label><label>Charge max<input type="number" id="zMax" value="80" min="1" step="1"></label></div>
@@ -324,7 +331,7 @@ tbody tr{cursor:pointer}
   <section class="panel" id="pkPanel">
     <div class="ph"><h2>Peaks</h2>
       <div class="tools"><button class="btn" id="pkCsv">CSV</button><button class="btn" id="pkCopy">Copy table</button></div></div>
-    <div class="scroll"><table><thead><tr><th>#</th><th>Average mass (Da)</th><th>± SD (n z)</th><th>Mono (Da) ± SD</th><th>Apex (Da)</th><th>Δ theo (Da)</th><th>Δ (ppm)</th><th>Height %</th><th>Area %</th><th>FWHM (Da)</th><th>Charges</th><th>Δ expected (Da)</th><th title="Hover a cell for the full wording; CSV and report keep it">Assignment</th><th>Note</th></tr></thead><tbody id="pkBody"><tr><td colspan="14" style="text-align:left;color:var(--mut)">No results yet.</td></tr></tbody></table></div>
+    <div class="scroll"><table><thead><tr><th>#</th><th id="pkMassH">Average mass (Da)</th><th>± SD (n z)</th><th>Mono (Da) ± SD</th><th>Apex (Da)</th><th>Δ theo (Da)</th><th>Δ (ppm)</th><th>Height %</th><th>Area %</th><th>FWHM (Da)</th><th>Charges</th><th>Δ expected (Da)</th><th title="Hover a cell for the full wording; CSV and report keep it">Assignment</th><th>Note</th></tr></thead><tbody id="pkBody"><tr><td colspan="14" style="text-align:left;color:var(--mut)">No results yet.</td></tr></tbody></table></div>
   </section>
 
   <section class="panel" id="envPanel" hidden>
@@ -418,7 +425,7 @@ tbody tr{cursor:pointer}
 </footer>
 
 <script>
-const APP_VERSION = 'v1.17.0', APP_DATE = '2026-12-15', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
+const APP_VERSION = 'v1.18.0', APP_DATE = '2026-12-15', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
 document.getElementById('appVer').textContent = `Version ${APP_VERSION} (${APP_DATE})`;
 </script>
 <script id="coreScript">
@@ -670,6 +677,26 @@ function createEngine(x, y, p) {
   const LR = 128, lut = new Float64Array(3 * LR + 3);
   for (let i = 0; i < lut.length; i++) lut[i] = i <= 3 * LR ? Math.exp(-0.5 * (i / LR) ** 2) : 0;
   const sc = dx / sig * LR; // index-units -> lut index
+  // Isotope-resolved mode: the grid is over MONOISOTOPIC mass and each cell's kernel is the whole
+  // isotope envelope, not one Gaussian. On resolved data this is the correct forward model, and it
+  // separates species that merge once their envelopes are collapsed into an average-mass peak.
+  const iso = !!p.isoRes;
+  let pats = null, patTop = null;
+  if (iso) {
+    pats = new Array(B); patTop = new Int32Array(B);
+    for (let j = 0; j < B; j++) {
+      const mono = p.massMin + j * p.massStep, lam = mono / 111.1254 * 0.0555, d = poissonDist(lam);
+      let mx = 0, at = 0;
+      for (let t = 0; t < d.length; t++) if (d[t] > mx) { mx = d[t]; at = t; }
+      // keep the peaks that carry the envelope; the tails cost work and add nothing
+      let last = d.length - 1; while (last > at && d[last] < mx * 0.01) last--;
+      let first = 0; while (first < at && d[first] < mx * 0.01) first++;
+      const w = new Float64Array(last - first + 1);
+      for (let t = first; t <= last; t++) w[t - first] = d[t] / mx;
+      pats[j] = { w, first };            // first = index of the lightest isotope kept
+      patTop[j] = at - first;
+    }
+  }
   const M = Z * B;
   const lo = new Int32Array(M).fill(-1), hi = new Int32Array(M), ci = new Float64Array(M);
   const colsum = new Float64Array(M), inR = new Uint8Array(M), act = new Uint8Array(M);
@@ -678,27 +705,46 @@ function createEngine(x, y, p) {
   for (let zi = 0; zi < Z; zi++) {
     const z = p.zMin + zi;
     for (let j = 0; j < B; j++) {
-      const m = p.massMin + j * p.massStep, c = (m + z * PROTON) / z;
-      if (c < x0 || c > xN) continue;
+      const m = p.massMin + j * p.massStep;
+      const pw = iso ? pats[j].w : null, dIdx = iso ? ISO_DM / z / dx : 0;
+      // c is the lightest kept isotope; in average-mass mode it is the peak itself
+      const c = (m + (iso ? pats[j].first * ISO_DM : 0) + z * PROTON) / z;
+      const cTop = iso ? c + patTop[j] * ISO_DM / z : c;   // the most abundant isotope
+      if (cTop < x0 || cTop > xN) continue;
       const e = zi * B + j;
       inR[e] = 1;
       const cIdx = (c - x0) / dx;
-      if (p.thresh > 0 && y[Math.round(cIdx)] < p.thresh * ymax) continue;
-      let a = Math.max(0, Math.ceil((c - R - x0) / dx)), b = Math.min(N - 1, Math.floor((c + R - x0) / dx));
+      // the prefilter must look where the signal is: for a large protein the monoisotopic peak is
+      // a fraction of a per cent of the envelope, and testing there would reject every real cell
+      if (p.thresh > 0) { const ti = Math.round((cTop - x0) / dx); if (ti < 0 || ti >= N || y[ti] < p.thresh * ymax) continue; }
+      const span = iso ? (pw.length - 1) * dIdx : 0;
+      let a = Math.max(0, Math.ceil((c - R - x0) / dx)), b = Math.min(N - 1, Math.floor((c + span * dx + R - x0) / dx));
       if (b < a) { a = b = Math.round(cIdx); }
       let s = 0;
-      for (let k = a; k <= b; k++) s += lut[Math.min(lut.length - 1, Math.round(Math.abs(k - cIdx) * sc))];
+      for (let k = a; k <= b; k++) {
+        if (!iso) { s += lut[Math.min(lut.length - 1, Math.round(Math.abs(k - cIdx) * sc))]; continue; }
+        let v = 0;
+        for (let t = 0; t < pw.length; t++) { const d2 = Math.abs(k - (cIdx + t * dIdx)) * sc; if (d2 < lut.length - 1) v += pw[t] * lut[Math.round(d2)]; }
+        s += v;
+      }
       if (!(s > 0)) continue;
       lo[e] = a; hi[e] = b; ci[e] = cIdx; colsum[e] = s; act[e] = 1; work += b - a + 1;
     }
   }
   // cache kernel weights when affordable (Float32, <= ~160 MB)
   let W = null, off = null;
+  if (iso && work > 4e7) throw new Error('Isotope-resolved deconvolution of this range would be very slow. Narrow the mass range (Fit range to sequence), raise the mass bin, or narrow the charge range.');
   if (work <= 4e7) {
     W = new Float32Array(work); off = new Int32Array(M); let q = 0;
     for (let e = 0; e < M; e++) {
       if (!act[e]) continue; off[e] = q; const c = ci[e];
-      for (let k = lo[e]; k <= hi[e]; k++) W[q++] = lut[Math.min(lut.length - 1, Math.round(Math.abs(k - c) * sc))];
+      const pw = iso ? pats[e % B].w : null, dIdx = iso ? ISO_DM / (p.zMin + Math.floor(e / B)) / dx : 0;
+      for (let k = lo[e]; k <= hi[e]; k++) {
+        if (!iso) { W[q++] = lut[Math.min(lut.length - 1, Math.round(Math.abs(k - c) * sc))]; continue; }
+        let v = 0;
+        for (let t = 0; t < pw.length; t++) { const d2 = Math.abs(k - (c + t * dIdx)) * sc; if (d2 < lut.length - 1) v += pw[t] * lut[Math.round(d2)]; }
+        W[q++] = v;
+      }
     }
   }
   const F = new Float64Array(M);
@@ -2812,7 +2858,7 @@ function drawMass(keep) {
   const series = [{ x: r.mass, y: sk(st.S100), c: 'ink', w: 1.3 }];
   if (cmp.ref) series.push({ x: cmp.ref.mass, y: sk(cmp.ref.S100), c: 'acc', w: 1.2, ownScale: true, mirror: $('cmpMode').value === 'mirror' });
   if (st.gfit) { const G = st.gfit; series.push({ x: G.x, y: sk(G.sum100), c: 'warn', w: 1.2, op: 0.9 }); G.comp100.forEach(cy => series.push({ x: G.x, y: sk(cy), c: 'warn', w: 0.8, op: 0.55 })); }
-  massP.set({ series, regions, labels, xmin: r.mass[0], xmax: r.mass[r.mass.length - 1], xlabel: 'Mass (Da)', jx: 'Mass/Da', ylabel: norm ? 'Intensity' : 'Relative intensity (%)', jy: norm ? 'Intensity' : 'Relative abundance', ynorm: norm, xname: 'Mass', xdec: 1 }, keep);
+  massP.set({ series, regions, labels, xmin: r.mass[0], xmax: r.mass[r.mass.length - 1], xlabel: isoRun2() ? 'Monoisotopic mass (Da)' : 'Mass (Da)', jx: isoRun2() ? 'Monoisotopic mass/Da' : 'Mass/Da', ylabel: norm ? 'Intensity' : 'Relative intensity (%)', jy: norm ? 'Intensity' : 'Relative abundance', ynorm: norm, xname: 'Mass', xdec: 1 }, keep);
 }
 
 // ---------- data loading ----------
@@ -2976,7 +3022,7 @@ for (const id of ['mzMin', 'mzMax', 'smooth', 'base']) $(id).addEventListener('c
 // ---------- run ----------
 function readParams() {
   const g = id => +$(id).value;
-  const p = { massMin: g('mMin'), massMax: g('mMax'), massStep: g('mStep'), zMin: Math.round(g('zMin')), zMax: Math.round(g('zMax')), fwhm: g('fwhm'), iters: Math.round(g('iters')), zSmooth: g('beta'), thresh: g('thresh') };
+  const p = { isoRes: $('isoRes').value === 'iso', massMin: g('mMin'), massMax: g('mMax'), massStep: g('mStep'), zMin: Math.round(g('zMin')), zMax: Math.round(g('zMax')), fwhm: g('fwhm'), iters: Math.round(g('iters')), zSmooth: g('beta'), thresh: g('thresh') };
   const errs = [];
   if (!(p.massMax > p.massMin)) errs.push('Mass max must exceed mass min.');
   if (!(p.massStep > 0)) errs.push('Mass bin must be positive.');
@@ -3183,6 +3229,17 @@ function checkRange() {
     : `expected species span ${Math.round(r.lo).toLocaleString()}–${Math.round(r.hi).toLocaleString()} Da, all inside this range`;
 }
 $('massY').addEventListener('change', () => drawMass(true));
+$('isoRes').addEventListener('change', () => {
+  const on = $('isoRes').value === 'iso';
+  $('pkMassH').textContent = on ? 'Monoisotopic mass (Da)' : 'Average mass (Da)';
+  // a resolved grid converges slowly: mass bins one dalton apart differ by a single isotope and look
+  // alike, so too few iterations leave one species ringing across its neighbours
+  if (on && +$('iters').value < 400) { $('iters').value = 500; setStatus('Isotope-resolved mode: iterations raised to 500, which is what it takes to separate masses a dalton apart.'); }
+  if (on && +$('mStep').value > 0.5) $('mStep').value = 0.25;
+  // the merge window suits an average-mass peak several daltons wide; a resolved peak is a fraction
+  // of a dalton, and a 10 Da window would swallow every species within 10 Da of a stronger one
+  if (on && +$('pWin').value > 2) { $('pWin').value = 1; setStatus('Isotope-resolved mode: iterations raised to 500, mass bin 0.25 Da and peak window 1 Da, which is what it takes to separate masses a dalton apart.'); }
+});
 $('fitRange').addEventListener('click', () => {
   const r = speciesRange(); if (!r) { setStatus('Enter a sequence first.', true); return; }
   $('mMin').value = Math.max(500, Math.floor((r.lo - r.pad) / 100) * 100);
@@ -3197,6 +3254,88 @@ $('fitRange').addEventListener('click', () => {
   checkRange(); setStatus('Mass range set to cover every expected species, truncations included.');
 });
 for (const id of ['mMin', 'mMax']) $(id).addEventListener('change', checkRange);
+// ---- Construct library ----
+// A construct is the sequence plus every choice that decides which species are expected. Retyping
+// those for each run is the commonest route to a wrong answer: the wrong ncAA picked from the list,
+// or termination at the ncAA codon left switched off.
+const CLIB_KEY = 'promass_ipma_constructs_v1';
+const CLIB_FIELDS = ['seqMet', 'seqSS', 'seqProt', 'seqTrunc', 'seqTerm', 'chromType', 'chromPos', 'chromExtra', 'chromCustom', 'chromFrag', 'ncaaCustom'];
+const clibLoad = () => { try { return JSON.parse(localStorage.getItem(CLIB_KEY)) || {}; } catch { return {}; } };
+const clibSave = o => { try { localStorage.setItem(CLIB_KEY, JSON.stringify(o)); return true; } catch { setStatus('This browser would not store the library (private mode or no space). Use Export instead.', true); return false; } };
+function clibCapture() {
+  const c = { seq: $('seq').value, saved: new Date().toISOString(), app: APP_VERSION, fields: {}, ncaa: [], mis: [] };
+  for (const id of CLIB_FIELDS) { const e = $(id); if (!e) continue; c.fields[id] = e.type === 'checkbox' ? e.checked : e.value; }
+  $('ncaaSites').querySelectorAll('select').forEach(s2 => c.ncaa.push(s2.value));
+  $('misAA').querySelectorAll('input').forEach(i => { if (i.checked) c.mis.push(i.dataset.aa); });
+  return c;
+}
+function clibApply(c) {
+  $('seq').value = c.seq || '';
+  updateSeq();                                   // rebuild the site selects for this sequence
+  for (const id of CLIB_FIELDS) { const e = $(id), v = c.fields ? c.fields[id] : undefined; if (!e || v === undefined) continue; if (e.type === 'checkbox') e.checked = !!v; else e.value = v; e.dispatchEvent(new Event('change', { bubbles: true })); }
+  const sel = [...$('ncaaSites').querySelectorAll('select')];
+  const missing = [];
+  (c.ncaa || []).forEach((v, i) => {
+    if (!sel[i]) return;
+    if (v && ![...sel[i].options].some(o => o.value === v)) { missing.push(v.split('|').slice(1).join('|')); return; }
+    sel[i].value = v; sel[i].dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  $('misAA').querySelectorAll('input').forEach(i => { const want = (c.mis || []).includes(i.dataset.aa); if (i.checked !== want) { i.checked = want; i.dispatchEvent(new Event('change', { bubbles: true })); } });
+  updateSeq();
+  if (sel.length !== (c.ncaa || []).length)
+    setStatus(`This construct was saved with ${(c.ncaa || []).length} ncAA site${(c.ncaa || []).length === 1 ? '' : 's'} and the sequence now has ${sel.length}. Check each site.`, true);
+  else if (missing.length) setStatus(`Not in this version's ncAA list, so left unset: ${missing.join(', ')}.`, true);
+  else setStatus('Construct loaded.');
+}
+function clibRefresh(pick) {
+  const lib = clibLoad(), names = Object.keys(lib).sort((a, b) => a.localeCompare(b));
+  $('cLib').innerHTML = '<option value="">— saved constructs —</option>' + names.map(n => `<option value="${esc(n)}"${n === pick ? ' selected' : ''}>${esc(n)}</option>`).join('');
+  $('cLibInfo').textContent = names.length
+    ? `${names.length} construct${names.length === 1 ? '' : 's'} saved in this browser. Export writes them to a file you can keep with the project or send to someone else.`
+    : 'Saved in this browser only: the sequence, the ncAA at each site, the chromophore, and every expected-species setting below. Export writes them to a file you can keep with the project or send to someone else.';
+}
+$('cLib').addEventListener('change', () => { const n = $('cLib').value; if (!n) return; const c = clibLoad()[n]; if (c) { $('cLibName').value = n; clibApply(c); } });
+$('cLibSave').addEventListener('click', () => {
+  const n = ($('cLibName').value || '').trim();
+  if (!n) { setStatus('Give the construct a name first.', true); $('cLibName').focus(); return; }
+  if (!cleanSeq($('seq').value)) { setStatus('There is no sequence to save.', true); return; }
+  const lib = clibLoad(), existed = !!lib[n];
+  lib[n] = clibCapture();
+  if (clibSave(lib)) { clibRefresh(n); setStatus(existed ? `Construct "${n}" updated.` : `Construct "${n}" saved.`); }
+});
+$('cLibDel').addEventListener('click', () => {
+  const n = $('cLib').value || ($('cLibName').value || '').trim();
+  const lib = clibLoad(); if (!n || !lib[n]) { setStatus('Choose a saved construct to delete.', true); return; }
+  delete lib[n]; if (clibSave(lib)) { clibRefresh(); setStatus(`Construct "${n}" deleted.`); }
+});
+$('cLibExp').addEventListener('click', () => {
+  const lib = clibLoad(); const n = Object.keys(lib).length;
+  if (!n) { setStatus('Nothing saved to export yet.', true); return; }
+  const t = JSON.stringify({ format: 'promass_ipma construct library v1', exported: new Date().toISOString(), app: APP_VERSION, constructs: lib }, null, 2);
+  save(`promass_ipma_constructs_${stamp()}.json`, t, t); setStatus(`Exported ${n} construct${n === 1 ? '' : 's'}.`);
+});
+$('cLibImp').addEventListener('click', () => $('cLibFile').click());
+$('cLibFile').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return; e.target.value = '';
+  try {
+    const o = JSON.parse(await f.text());
+    const got = o && o.constructs && typeof o.constructs === 'object' ? o.constructs : null;
+    if (!got) { setStatus('That file is not a construct library export.', true); return; }
+    const lib = clibLoad(); let added = 0, renamed = 0;
+    for (const [n, c] of Object.entries(got)) {
+      if (!c || typeof c.seq !== 'string') continue;
+      let name = n;
+      // never overwrite what is already here: an import is additive, and a clash is usually a
+      // different construct that happens to share a name
+      if (lib[name] && JSON.stringify(lib[name]) !== JSON.stringify(c)) { let i = 2; while (lib[`${n} (${i})`]) i++; name = `${n} (${i})`; renamed++; }
+      lib[name] = c; added++;
+    }
+    if (!added) { setStatus('That file held no constructs.', true); return; }
+    if (clibSave(lib)) { clibRefresh(); setStatus(`Imported ${added} construct${added === 1 ? '' : 's'}${renamed ? `, ${renamed} renamed to avoid overwriting one already here` : ''}.`); }
+  } catch { setStatus('That file could not be read as JSON.', true); }
+});
+clibRefresh();
+
 function renderTags(seq) {
   const box = $('tagBox');
   if (!seq) { box.hidden = true; seqState.tags = null; return; }
@@ -3384,7 +3523,13 @@ function annotate(peaks, ui) {
   if (!ui.modOn || !peaks.length) return;
   if (ui.seqAnnot && ui.species.length) {
     const main = ui.species[0], mods = ui.mods.filter(m => !DUPN.has(m.n)), learned = learnedSteps(ui);
-    const res = annotateWithSpecies(peaks, ui.species, mods, { tol: ui.tol, depth: ui.depth, topN: ui.topN, learned });
+    const isoRun = isoRun2();
+    // in a resolved run the deconvolved mass IS the monoisotopic mass, so it is matched against each
+    // species' monoisotopic mass at the ppm tolerance, not against its average mass
+    if (isoRun) peaks.forEach(q => { if (q.mono == null) q.mono = q.avg; });
+    const res = annotateWithSpecies(peaks, ui.species, mods, isoRun
+      ? { ppm: ui.monoTol, mono: true, depth: ui.depth, topN: ui.topN, learned }
+      : { tol: ui.tol, depth: ui.depth, topN: ui.topN, learned });
     peaks.forEach((q, i) => { q.mod = { delta: q.avg - main.mass, ref: main.mass, useTheo: true, isRef: false, seq: true, matches: res[i].matches, alts: res[i].alts, tier: res[i].tier }; });
     const mp = peaks.filter(q => Number.isFinite(q.mono));
     if (ui.mono && mp.length && main.mono) {
@@ -3688,6 +3833,7 @@ function gceReportText() {
   o.citations.forEach(c => L.push(`  ${c.reference}. https://doi.org/${c.doi}   [${c.for}]`));
   return L.join('\n');
 }
+const isoRun2 = () => !!(st.params && st.params.isoRes);
 function renderSolver() {
   const g = siteSolver(st.peaks || [], { species: seqState.species, ncaa: seqState.ncaa, lib: ncaaList(),
     mods: MODS, tol: +$('modTol').value || 1, tentative: $('solvTent').checked, library: $('solvLib').checked, seq: cleanSeq($('seq').value) });
