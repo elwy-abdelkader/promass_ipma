@@ -105,8 +105,6 @@ footer{max-width:1100px;margin:0 auto;padding:0 22px 60px;color:var(--mut);font-
 <li><b>Review the assignments and the caveats</b> before interpreting the metrics.</li>
 </ol>
 <p>Warnings and errors appear in the status line, the strip directly under the Run button, in orange. They wrap to as many lines as they need, so read the whole message before changing a setting — it usually names the two numbers that caused it.</p>
-<ol class="steps" style="counter-reset:s 6">
-</ol>
 <div class="note warn"><b>Before you believe a number</b>Check three things: that every expected species is inside the search range, that your purification would have kept the species you are trying to measure, and what fraction of the peak area went unassigned. All three are reported on the page, and any of them can turn a clean-looking percentage into an artefact.</div>
 <p>Everything below is detail on those six steps.</p>
 </section>
@@ -188,6 +186,20 @@ footer{max-width:1100px;margin:0 auto;padding:0 22px 60px;color:var(--mut);font-
 <p>By default each charge state is modelled as one Gaussian at the average mass, which is right when the isotope peaks are not resolved. Where they are — typically below about 30 kDa on an Orbitrap at adequate resolving power — <b>Isotope-resolved (monoisotopic)</b> models each charge state as its whole isotope envelope on a grid of monoisotopic mass. Masses then come back monoisotopic, the axis and the peak table say so, and assignment is made against monoisotopic masses at the ppm tolerance rather than average masses at the dalton tolerance.</p>
 <p>What it buys you is separation. Two species six daltons apart at 9 kDa merge into one broad average-mass peak; resolved, they come back as 8,995.50 and 9,001.50 Da against true values of 8,995.49 and 9,001.49.</p>
 <div class="note warn"><b>It is slower and needs different settings</b>, so switching the mode adjusts three of them for you: iterations to 500, mass bin to 0.25 Da and peak window to 1 Da. Switching back to average mass restores whatever they were before, and if they are already set for resolved mode the status line says so rather than appearing to do nothing. It also warns you if the mass range is wider than about 30 kDa, where isotopes are rarely resolved and a fine mass bin across a wide range fits noise. The reasons are worth knowing. Mass bins one dalton apart differ by a single isotope and look nearly alike, so the problem converges slowly — at 150 iterations a species still rings across its neighbours at a tenth of its height, and by 1,000 the ringing is gone. The 10 Da peak window suits an average-mass peak several daltons wide and would swallow every species within 10 Da of a stronger one. And the kernel is twenty to thirty times the work per grid cell, so keep the mass range tight: the tool refuses an oversized range immediately, before it starts building, and tells you to narrow it: the whole mass range at a fine bin and a wide charge range is tens of millions of grid cells and cannot be computed.</div>
+<h3>Is your data resolved, and what would it take?</h3>
+<p>Isotopes are 1.00235 Da apart, so at charge <i>z</i> they sit 1.00235/<i>z</i> apart in m/z, while a peak is (m/z)/R wide. Put one below the other and the charge cancels: you need a resolving power <b>R ≈ M</b> to separate the isotopes at all, and <b>R ≈ 2M</b> for baseline separation, where M is the protein's mass in daltons and R is the resolving power at the m/z you are measuring — not the number on the instrument's dial.</p>
+<p>On an Orbitrap, resolving power falls as the square root of m/z and the setting is quoted at m/z 200, so the setting you need is R₂₀₀ = 2M·√((m/z)/200). For ions near m/z 1000:</p>
+<table>
+<tr><th>Protein</th><th>R needed at m/z 1000</th><th>Orbitrap setting (at m/z 200)</th></tr>
+<tr><td>2 kDa</td><td>4,000</td><td>15,000</td></tr>
+<tr><td>5 kDa</td><td>10,000</td><td>30,000</td></tr>
+<tr><td>10 kDa</td><td>20,000</td><td>60,000</td></tr>
+<tr><td>13 kDa</td><td>26,000</td><td>60,000 marginal, 120,000 safe</td></tr>
+<tr><td>20 kDa</td><td>40,000</td><td>120,000</td></tr>
+<tr><td>26 kDa</td><td>53,000</td><td>240,000, clean sample only</td></tr>
+</table>
+<p>Resolving power is necessary and not sufficient. A long transient leaves few scans across an eluting peak, so intact isotope-resolved spectra are usually recorded by desalting and infusing rather than off a gradient. Too many ions in the trap shifts and broadens peaks, so lower the AGC target and average more microscans instead of filling it. Sodium and potassium adducts sit inside the envelope at high charge and smear it, so desalting matters more at high resolution, not less. And averaging a wide retention window averages any mass drift with it — use a tight window, or apply the linear recalibration in section 4 first.</p>
+<p>Above about 20 kDa the limit stops being the optics: the monoisotopic peak of a 26 kDa protein is a few thousandths of the envelope, so there is little signal to resolve. The usual answer is metabolic ¹³C and ¹⁵N depletion, which shifts the envelope back toward the monoisotopic peak. Without it, treat such a sample as an average-mass measurement.</p>
 <div class="note bad"><b>It will not run on unresolved data</b>, and says so: if the peak width is wider than the isotope spacing there are no separate isotope peaks to model, whatever the mass range. The arithmetic is worth knowing, because it decides the question before you touch a setting — isotopes are 1.00235 Da apart, so at charge 12 they sit 0.084 m/z apart, and a spectrum whose peaks are 0.5 m/z wide is six times too coarse to see them. The isotopic distribution panel reports the fitted peak width against the spacing for the selected peak.</div>
 <div class="note"><b>A warning appears under the mass range</b> whenever an expected species falls outside it — for example <i>2 expected species outside this range, from 3,882 Da</i>. That is the most common reason a suppression efficiency comes back as a perfect 100 %: the terminated chain was never in the search window.</div>
 </section>
@@ -279,6 +291,10 @@ footer{max-width:1100px;margin:0 auto;padding:0 22px 60px;color:var(--mut);font-
 <tr><td>A species you expect is missing</td><td>check it is inside the mass range and that at least one of its charge states lies in the acquired <i>m/z</i> range — both are checked for you by Fit range to sequence</td></tr>
 <tr><td>Peaks at half and a third of a real mass</td><td>harmonics of a strong species; they are flagged in the Note column and excluded from the solver</td></tr>
 <tr><td>Assignments look over-confident</td><td>tighten the tolerance. At 1 Da with a deep modification search, coincidences are expected rather than rare</td></tr>
+<tr><td>Isotope-resolved refuses to run</td><td>the message names your peak width against the isotope spacing. If the width is simply left over from another file, press <b>Estimate from data</b>; if it is genuinely wider than the spacing, the data is not resolved and average mass is the right scale</td></tr>
+<tr><td>The page sits on "Preparing"</td><td>it should not: an oversized isotope-resolved job is refused within a second. If you see this on an older cached copy, reload the page — then press <b>Fit range to sequence</b>, since the whole 4,000–60,000 Da range at a fine mass bin is tens of millions of grid cells</td></tr>
+<tr><td>A setting will not go back to what it was</td><td>every setting in section 3 is remembered between visits, including ones changed by switching the mass scale. <b>Reset settings</b> restores all of them</td></tr>
+<tr><td>Switching the mass scale appears to do nothing</td><td>the iterations, mass bin and peak window were already set for the mode you chose, so there was nothing to change; the status line says so</td></tr>
 <tr><td>Feature finding is slow on a long run</td><td>it deconvolves each feature separately; narrow the retention range or raise the feature threshold</td></tr>
 </table>
 </section>
