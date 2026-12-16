@@ -141,6 +141,11 @@ const MOD_F = {
 };
 function attachModFormulas(mods) { for (const m of mods) { const s = MOD_F[m.n]; if (s) { m.f = parseFormula(s); m.dm = fMono(m.f); m.d = +fAvg(m.f).toFixed(4); } } return mods; }
 // ncAA residue formula from SMILES of the free amino acid (null if unknown)
-function ncaaResidueFormula(name) { const smi = (typeof SMILES_DB !== 'undefined') && SMILES_DB[name]; if (!smi) return null; try { return fAdd(smilesFormula(smi), F_H2O, -1); } catch { return null; } }
+// A user-defined ncAA is registered here, so everything that works from a structure — monoisotopic
+// mass, the isotope envelope, the drawing, the side-chain degradation products — works for it too.
+const CUSTOM_NCAA = {};
+function customNcaaSmiles(name) { const c = CUSTOM_NCAA[name]; return c && c.smiles || null; }
+function ncaaResidueFormula(name) { const c = CUSTOM_NCAA[name]; if (c && c.f) return c.f;
+  const smi = (typeof SMILES_DB !== 'undefined') && SMILES_DB[name]; if (!smi) return null; try { return fAdd(smilesFormula(smi), F_H2O, -1); } catch { return null; } }
 
-if (typeof module !== 'undefined') module.exports = { ncaaResidueFormula, ELEM, MONO, AVG, parseFormula, fAdd, fMono, fAvg, fStr, smilesFormula, isotopePattern, averagine, RESF, F_H2O, MOD_F, attachModFormulas };
+if (typeof module !== 'undefined') module.exports = { ncaaResidueFormula, CUSTOM_NCAA, customNcaaSmiles, ELEM, MONO, AVG, parseFormula, fAdd, fMono, fAvg, fStr, smilesFormula, isotopePattern, averagine, RESF, F_H2O, MOD_F, attachModFormulas };

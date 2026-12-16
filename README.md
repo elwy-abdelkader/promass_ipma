@@ -37,6 +37,10 @@ Assignments from intact mass are hypotheses: isobaric alternatives cannot be dis
 
 Where the charge states show baseline-separated isotope peaks, the mass scale can be switched from average mass to **isotope-resolved (monoisotopic)**: each charge state is modelled as its whole isotope envelope on a grid of monoisotopic mass, so species a few daltons apart separate instead of merging into one broad peak, and assignment runs against monoisotopic masses at the ppm tolerance. Switching the mode raises the iterations, narrows the mass bin and shrinks the peak window, because a resolved grid converges slowly and an average-mass peak window would swallow neighbouring species.
 
+## Custom ncAAs
+
+An ncAA that is not in the list is defined by name plus the free amino acid as a SMILES, a formula or a bare mass. From a SMILES the page derives the residue formula, the monoisotopic mass, the isotope envelope, the structure drawing and the side-chain degradation products; from a formula, everything but the structure and the degradations; from a mass, an average mass and a statement that nothing else is available. Nothing is looked up online, and custom definitions travel inside a construct-library export.
+
 ## Construct library
 
 Save the sequence, the ncAA at each site, the chromophore and every expected-species setting under a name, and load it back for the next run of the same protein. Stored in the browser; **Export** and **Import** move the library between machines or share it with a collaborator, and an import never overwrites a construct already saved under the same name.

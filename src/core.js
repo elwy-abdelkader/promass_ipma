@@ -549,4 +549,29 @@ function parseCustomMods(text) {
   }
   return out;
 }
-if (typeof module !== 'undefined') Object.assign(module.exports, { MODS, assignMods, parseCustomMods });
+// A custom ncAA given as a formula or a SMILES carries everything a library entry does. A bare mass
+// is still accepted, and still gives a mass and nothing else: no isotope pattern, no degradations.
+function parseCustomNcaa(text) {
+  const out = [], errs = [];
+  if (typeof CUSTOM_NCAA !== 'undefined') for (const k of Object.keys(CUSTOM_NCAA)) delete CUSTOM_NCAA[k];
+  for (const line of String(text || '').split(/\r?\n/)) {
+    const t = line.trim(); if (!t || t.startsWith('#')) continue;
+    const m = t.match(/^(.*?)[,;\t]+(.+?)\s*$/) || t.match(/^(.*?)\s+(\S+)\s*$/);
+    if (!m || !m[1].trim()) { errs.push(`"${t}" needs a name and a mass, formula or SMILES, separated by a comma.`); continue; }
+    const name = m[1].trim(); let spec = m[2].trim(), mw = null, f = null, smiles = null;
+    const tag = spec.match(/^(smiles|formula)\s*[:=]\s*(.+)$/i);
+    const forced = tag ? tag[1].toLowerCase() : null; if (tag) spec = tag[2].trim();
+    try {
+      if (!forced && /^[+-]?\d+(?:\.\d+)?$/.test(spec)) mw = +spec;
+      // a formula is only element symbols and counts; anything with a bracket, bond or ring digit
+      // after a lowercase atom is a SMILES
+      else if (forced === 'formula' || (!forced && /^(?:[A-Z][a-z]?\d*)+$/.test(spec) && /\d/.test(spec))) { f = fAdd(parseFormula(spec), F_H2O, -1); mw = fAvg(parseFormula(spec)); }
+      else { smiles = spec; const ff = smilesFormula(spec); f = fAdd(ff, F_H2O, -1); mw = fAvg(ff); }
+    } catch (e) { errs.push(`"${name}": ${spec.slice(0, 40)} is not a mass, a formula or a SMILES.`); continue; }
+    if (!(mw > 0)) { errs.push(`"${name}" came out with no usable mass.`); continue; }
+    if (typeof CUSTOM_NCAA !== 'undefined' && (f || smiles)) CUSTOM_NCAA[name + ' (custom)'] = { f, smiles };
+    out.push({ n: name, d: mw, f, smiles, c: 'custom' });
+  }
+  return { list: out, errs };
+}
+if (typeof module !== 'undefined') Object.assign(module.exports, { MODS, assignMods, parseCustomMods, parseCustomNcaa });

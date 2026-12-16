@@ -105,7 +105,9 @@ label.chk input{width:18px;height:18px;accent-color:var(--acc)}
       <label>Triad position<input type="number" id="chromPos" min="1" step="1" placeholder="auto"><span class="h">first residue of x-Y-G; blank = auto</span></label></div>
     <div class="row" id="chromExtra"><label id="chromCustomL" hidden>Custom shift (Da or formula)<input type="text" id="chromCustom" placeholder="-20.03 or H-4O-1"></label>
       <label class="chk" id="chromFragL" hidden><input type="checkbox" id="chromFrag" checked> Acylimine hydrolysis fragments</label></div>
-    <details><summary class="note" style="cursor:pointer">Custom ncAAs (name, free amino-acid MW)</summary><textarea id="ncaaCustom" placeholder="MyAzide, 220.23"></textarea></details>
+    <details><summary class="note" style="cursor:pointer">Custom ncAAs (name, then a mass, a formula or a SMILES)</summary><textarea id="ncaaCustom" placeholder="MyAzide, N[C@@H](Cc1ccc(N=[N+]=[N-])cc1)C(=O)O&#10;Another, C9H10N4O2&#10;LastResort, 220.23"></textarea>
+    <p class="hint">One per line: a name, a comma, then the <b>free amino acid</b> as a SMILES or a formula — from which the residue formula, the monoisotopic mass, the structure drawing and the side-chain degradation products all follow. A bare mass still works and gives a mass and nothing else. Prefix with <code>smiles:</code> or <code>formula:</code> if a value could be read either way. Custom ncAAs are saved with the construct, so they travel in a library export.</p>
+    <p class="hint" id="ncaaCustomErr" style="color:var(--bad)"></p></details>
   </div></details>
 
   <details class="box" open><summary>1 · Spectrum</summary><div>
@@ -426,7 +428,7 @@ tbody tr{cursor:pointer}
 </footer>
 
 <script>
-const APP_VERSION = 'v1.18.5', APP_DATE = '2026-12-15', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
+const APP_VERSION = 'v1.19.0', APP_DATE = '2026-12-15', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
 document.getElementById('appVer').textContent = `Version ${APP_VERSION} (${APP_DATE})`;
 </script>
 <script id="coreScript">
@@ -1099,6 +1101,31 @@ function parseCustomMods(text) {
   }
   return out;
 }
+// A custom ncAA given as a formula or a SMILES carries everything a library entry does. A bare mass
+// is still accepted, and still gives a mass and nothing else: no isotope pattern, no degradations.
+function parseCustomNcaa(text) {
+  const out = [], errs = [];
+  if (typeof CUSTOM_NCAA !== 'undefined') for (const k of Object.keys(CUSTOM_NCAA)) delete CUSTOM_NCAA[k];
+  for (const line of String(text || '').split(/\r?\n/)) {
+    const t = line.trim(); if (!t || t.startsWith('#')) continue;
+    const m = t.match(/^(.*?)[,;\t]+(.+?)\s*$/) || t.match(/^(.*?)\s+(\S+)\s*$/);
+    if (!m || !m[1].trim()) { errs.push(`"${t}" needs a name and a mass, formula or SMILES, separated by a comma.`); continue; }
+    const name = m[1].trim(); let spec = m[2].trim(), mw = null, f = null, smiles = null;
+    const tag = spec.match(/^(smiles|formula)\s*[:=]\s*(.+)$/i);
+    const forced = tag ? tag[1].toLowerCase() : null; if (tag) spec = tag[2].trim();
+    try {
+      if (!forced && /^[+-]?\d+(?:\.\d+)?$/.test(spec)) mw = +spec;
+      // a formula is only element symbols and counts; anything with a bracket, bond or ring digit
+      // after a lowercase atom is a SMILES
+      else if (forced === 'formula' || (!forced && /^(?:[A-Z][a-z]?\d*)+$/.test(spec) && /\d/.test(spec))) { f = fAdd(parseFormula(spec), F_H2O, -1); mw = fAvg(parseFormula(spec)); }
+      else { smiles = spec; const ff = smilesFormula(spec); f = fAdd(ff, F_H2O, -1); mw = fAvg(ff); }
+    } catch (e) { errs.push(`"${name}": ${spec.slice(0, 40)} is not a mass, a formula or a SMILES.`); continue; }
+    if (!(mw > 0)) { errs.push(`"${name}" came out with no usable mass.`); continue; }
+    if (typeof CUSTOM_NCAA !== 'undefined' && (f || smiles)) CUSTOM_NCAA[name + ' (custom)'] = { f, smiles };
+    out.push({ n: name, d: mw, f, smiles, c: 'custom' });
+  }
+  return { list: out, errs };
+}
 
 // ===== Thermo .raw reader (JavaScript port of the parts of OpenTFRaw needed for profile MS1) =====
 // Supports format versions 64 and 66 (Q Exactive, Exploris, Fusion/Lumos/Eclipse/Ascend era).
@@ -1693,7 +1720,12 @@ const MOD_F = {
 };
 function attachModFormulas(mods) { for (const m of mods) { const s = MOD_F[m.n]; if (s) { m.f = parseFormula(s); m.dm = fMono(m.f); m.d = +fAvg(m.f).toFixed(4); } } return mods; }
 // ncAA residue formula from SMILES of the free amino acid (null if unknown)
-function ncaaResidueFormula(name) { const smi = (typeof SMILES_DB !== 'undefined') && SMILES_DB[name]; if (!smi) return null; try { return fAdd(smilesFormula(smi), F_H2O, -1); } catch { return null; } }
+// A user-defined ncAA is registered here, so everything that works from a structure — monoisotopic
+// mass, the isotope envelope, the drawing, the side-chain degradation products — works for it too.
+const CUSTOM_NCAA = {};
+function customNcaaSmiles(name) { const c = CUSTOM_NCAA[name]; return c && c.smiles || null; }
+function ncaaResidueFormula(name) { const c = CUSTOM_NCAA[name]; if (c && c.f) return c.f;
+  const smi = (typeof SMILES_DB !== 'undefined') && SMILES_DB[name]; if (!smi) return null; try { return fAdd(smilesFormula(smi), F_H2O, -1); } catch { return null; } }
 
 
 // ===== Sequence → expected species → peak annotation =====
@@ -1746,7 +1778,7 @@ function checkSeq(seq) { for (let i = 0; i < seq.length; i++) { const a = seq[i]
 // Known side-chain reactions of ncAAs, detected from the ncAA's SMILES. Each gives a species
 // in which the ncAA was incorporated and then changed (in the cell, during purification or in the source).
 function ncaaDegradations(name) {
-  const smi = (typeof SMILES_DB !== 'undefined') && SMILES_DB[name]; if (!smi) return [];
+  const smi = (typeof customNcaaSmiles === 'function' && customNcaaSmiles(name)) || ((typeof SMILES_DB !== 'undefined') && SMILES_DB[name]); if (!smi) return [];
   const out = [];
   if (/B\(O\)O|OB\(O\)/.test(smi)) out.push(
     { lab: 'protodeboronated (Ar–B(OH)₂ → Ar–H)', sh: 'protodeboron.', df: { B: -1, O: -2, H: -1 } },
@@ -3170,7 +3202,9 @@ const seqState = { species: [], sites: [], ncaa: [], tags: null, showAll: false,
 $('misAA').innerHTML = [['Q', 'Gln'], ['Y', 'Tyr'], ['F', 'Phe'], ['W', 'Trp'], ['K', 'Lys']].map(([a, n]) => `<label class="chk"><input type="checkbox" data-aa="${a}" ${'QYF'.includes(a) ? 'checked' : ''}> ${a} (${n})</label>`).join('');
 // chromophore pseudo-entries are left out: chromophore maturation has its own option (section 0)
 function ncaaList() {
-  const custom = parseCustomMods($('ncaaCustom').value).map(m => [String(m.d), m.n + ' (custom)']);
+  const cu = parseCustomNcaa($('ncaaCustom').value);
+  $('ncaaCustomErr').textContent = cu.errs.join(' ');
+  const custom = cu.list.map(m => [String(m.d), m.n + ' (custom)']);
   return NCAA.filter(x => !/chromophore/i.test(x[1])).concat(custom).slice().sort((a, b) => a[1].localeCompare(b[1]));
 }
 // search: words match the name or abbreviation (all words, any order); a number matches the free
@@ -3203,7 +3237,7 @@ function renderSites(seq) {
 }
 function drawSmiles(k) {
   const sel = $('ncaaSites').querySelector(`select[data-k="${k}"]`), cv = $('smi' + k); if (!sel || !cv) return;
-  const name = sel.value.split('|').slice(1).join('|'), smi = SMILES_DB[name];
+  const name = sel.value.split('|').slice(1).join('|'), smi = customNcaaSmiles(name) || SMILES_DB[name];
   if (!smi || typeof SmilesDrawer === 'undefined') { cv.hidden = true; return; }
   try {
     const dark = document.documentElement.dataset.theme === 'dark' || (!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches);

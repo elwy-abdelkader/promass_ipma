@@ -48,7 +48,7 @@ function checkSeq(seq) { for (let i = 0; i < seq.length; i++) { const a = seq[i]
 // Known side-chain reactions of ncAAs, detected from the ncAA's SMILES. Each gives a species
 // in which the ncAA was incorporated and then changed (in the cell, during purification or in the source).
 function ncaaDegradations(name) {
-  const smi = (typeof SMILES_DB !== 'undefined') && SMILES_DB[name]; if (!smi) return [];
+  const smi = (typeof customNcaaSmiles === 'function' && customNcaaSmiles(name)) || ((typeof SMILES_DB !== 'undefined') && SMILES_DB[name]); if (!smi) return [];
   const out = [];
   if (/B\(O\)O|OB\(O\)/.test(smi)) out.push(
     { lab: 'protodeboronated (Ar–B(OH)₂ → Ar–H)', sh: 'protodeboron.', df: { B: -1, O: -2, H: -1 } },
