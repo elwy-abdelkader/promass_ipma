@@ -105,8 +105,17 @@ label.chk input{width:18px;height:18px;accent-color:var(--acc)}
       <label>Triad position<input type="number" id="chromPos" min="1" step="1" placeholder="auto"><span class="h">first residue of x-Y-G; blank = auto</span></label></div>
     <div class="row" id="chromExtra"><label id="chromCustomL" hidden>Custom shift (Da or formula)<input type="text" id="chromCustom" placeholder="-20.03 or H-4O-1"></label>
       <label class="chk" id="chromFragL" hidden><input type="checkbox" id="chromFrag" checked> Acylimine hydrolysis fragments</label></div>
-    <details><summary class="note" style="cursor:pointer">Custom ncAAs (name, then a mass, a formula or a SMILES)</summary><textarea id="ncaaCustom" placeholder="MyAzide, N[C@@H](Cc1ccc(N=[N+]=[N-])cc1)C(=O)O&#10;Another, C9H10N4O2&#10;LastResort, 220.23"></textarea>
-    <p class="hint">One per line: a name, a comma, then the <b>free amino acid</b> as a SMILES or a formula — from which the residue formula, the monoisotopic mass, the structure drawing and the side-chain degradation products all follow. A bare mass still works and gives a mass and nothing else. Prefix with <code>smiles:</code> or <code>formula:</code> if a value could be read either way. Custom ncAAs are saved with the construct, so they travel in a library export.</p>
+    <details id="cnDet"><summary class="note" style="cursor:pointer">Custom ncAAs</summary>
+    <div class="row cnAdd">
+      <label>Name<input type="text" id="cnName" placeholder="MyAzide"></label>
+      <label>Given as<select id="cnKind"><option value="auto">Detect</option><option value="smiles">SMILES</option><option value="formula">Formula</option><option value="mass">Mass (Da)</option></select></label>
+      <label>Free amino acid<input type="text" id="cnVal" placeholder="N[C@@H](Cc1ccc(N=[N+]=[N-])cc1)C(=O)O"></label>
+      <label>&nbsp;<button class="btn" id="cnAdd" type="button">Add</button></label>
+    </div>
+    <div id="cnList"></div>
+    <label class="chk" style="margin-top:6px"><input type="checkbox" id="cnText"> Edit as text (one per line, for pasting a list)</label>
+    <textarea id="ncaaCustom" hidden placeholder="MyAzide, N[C@@H](Cc1ccc(N=[N+]=[N-])cc1)C(=O)O&#10;Another, C9H10N4O2&#10;LastResort, 220.23"></textarea>
+    <p class="hint">Give the <b>free amino acid</b>, not the residue: the page subtracts water. A SMILES yields the residue formula, the monoisotopic mass, the isotope pattern, the structure drawing and the side-chain degradation products; a formula yields all but the last two; a bare mass yields an average mass and nothing else. Leave <b>Given as</b> on Detect unless a value could be read either way. Custom ncAAs are saved with the construct, so they travel in a library export.</p>
     <p class="hint" id="ncaaCustomErr" style="color:var(--bad)"></p></details>
   </div></details>
 
@@ -246,6 +255,12 @@ tr.main td{background:var(--mist);font-weight:600}
 .kpis .sub{font-size:11.5px;line-height:1.35;max-width:22em;color:var(--mut);margin-top:2px}
 #gceKpis{align-items:flex-start}
 th.l{text-align:left}
+.cnAdd label:nth-child(3){flex:3 1 260px}
+#cnList{margin:8px 0 2px}
+#cnList .cn{display:flex;align-items:baseline;gap:8px;padding:4px 0;border-bottom:1px solid var(--line);font-size:13px}
+#cnList .cn b{min-width:8em}
+#cnList .cn span{color:var(--mut);flex:1;overflow-wrap:anywhere}
+#cnList .cn button{flex:0 0 auto}
 .track{position:relative;height:30px;margin:10px 0 6px;background:var(--card);border:1px solid var(--line);border-radius:5px;overflow:hidden}
 .track i{position:absolute;top:0;bottom:0;display:block;padding:0;margin:0;border:0;border-radius:0;box-sizing:border-box;font-style:normal}
 .track i.tag{background:color-mix(in srgb,var(--acc) 30%,transparent);border-left:1px solid var(--acc);border-right:1px solid var(--acc);box-sizing:content-box}
@@ -428,7 +443,7 @@ tbody tr{cursor:pointer}
 </footer>
 
 <script>
-const APP_VERSION = 'v1.19.0', APP_DATE = '2026-12-15', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
+const APP_VERSION = 'v1.19.1', APP_DATE = '2026-12-15', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
 document.getElementById('appVer').textContent = `Version ${APP_VERSION} (${APP_DATE})`;
 </script>
 <script id="coreScript">
@@ -1245,6 +1260,42 @@ $('cLibFile').addEventListener('change', async e => {
   } catch { setStatus('That file could not be read as JSON.', true); }
 });
 clibRefresh();
+
+// The textarea stays the stored form — the construct library and the remembered inputs both use it
+// — and these fields are a view over it, so the two cannot disagree.
+function cnLines() { return String($('ncaaCustom').value || '').split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#')); }
+function cnWrite(lines) { const e = $('ncaaCustom'); e.value = lines.join('\n'); e.dispatchEvent(new Event('change', { bubbles: true })); cnRender(); }
+function cnRender() {
+  const lines = cnLines(), parsed = parseCustomNcaa($('ncaaCustom').value), by = {};
+  parsed.list.forEach(x => { by[x.n] = x; });
+  $('cnList').innerHTML = lines.length ? lines.map((l, i) => {
+    const name = (l.split(/[,;\t]/)[0] || '').trim(), x = by[name];
+    const what = !x ? '<span style="color:var(--bad)">not understood</span>'
+      : x.smiles ? `<span>residue ${esc(fStr(x.f))} · ${x.d.toFixed(2)} Da · structure, isotopes and degradation products</span>`
+      : x.f ? `<span>residue ${esc(fStr(x.f))} · ${x.d.toFixed(2)} Da · isotopes; no structure, so no degradation products</span>`
+      : `<span>${x.d.toFixed(2)} Da average only · no formula, so no monoisotopic mass or isotope pattern</span>`;
+    return `<div class="cn"><b>${esc(name)}</b>${what}<button class="btn" data-i="${i}" type="button">Remove</button></div>`;
+  }).join('') : '<p class="hint" style="margin:4px 0">None yet. Give the <b>free amino acid</b>: a SMILES gives the residue formula, the monoisotopic mass, the structure and the side-chain degradation products; a formula gives all but the last two; a bare mass gives an average mass and nothing else.</p>';
+  $('cnList').querySelectorAll('button').forEach(b => b.addEventListener('click', () => { const ls = cnLines(); ls.splice(+b.dataset.i, 1); cnWrite(ls); }));
+}
+$('cnAdd').addEventListener('click', () => {
+  const n = ($('cnName').value || '').trim(), v = ($('cnVal').value || '').trim(), k = $('cnKind').value;
+  if (!n) { setStatus('Give the ncAA a name.', true); $('cnName').focus(); return; }
+  if (!v) { setStatus('Give a SMILES, a formula or a mass for ' + n + '.', true); $('cnVal').focus(); return; }
+  if (/[,;\t\n]/.test(n)) { setStatus('A name cannot contain a comma, semicolon or tab.', true); return; }
+  const spec = (k === 'auto' || k === 'mass') ? v : `${k}:${v}`;
+  const probe = parseCustomNcaa(`${n}, ${spec}`);
+  if (probe.errs.length) { setStatus(probe.errs[0], true); return; }
+  const ls = cnLines().filter(l => (l.split(/[,;\t]/)[0] || '').trim() !== n);
+  ls.push(`${n}, ${spec}`); cnWrite(ls);
+  $('cnName').value = ''; $('cnVal').value = '';
+  const x = probe.list[0];
+  setStatus(`${n} added: ${x.f ? 'residue ' + fStr(x.f) + ', ' : ''}${x.d.toFixed(2)} Da.`);
+});
+$('cnVal').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('cnAdd').click(); } });
+$('cnText').addEventListener('change', () => { $('ncaaCustom').hidden = !$('cnText').checked; });
+$('ncaaCustom').addEventListener('change', cnRender);
+cnRender();
 
 function renderTags(seq) {
   const box = $('tagBox');
