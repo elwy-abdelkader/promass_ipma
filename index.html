@@ -425,7 +425,7 @@ tbody tr{cursor:pointer}
 </footer>
 
 <script>
-const APP_VERSION = 'v1.18.2', APP_DATE = '2026-12-15', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
+const APP_VERSION = 'v1.18.3', APP_DATE = '2026-12-15', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
 document.getElementById('appVer').textContent = `Version ${APP_VERSION} (${APP_DATE})`;
 </script>
 <script id="coreScript">
@@ -698,6 +698,14 @@ function createEngine(x, y, p) {
     }
   }
   const M = Z * B;
+  // An impossible job has to be refused before the kernel is built, not after: building it is the
+  // expensive part, and a check that comes later leaves the page apparently stuck on "Preparing".
+  const CAP = 4e7;
+  if (iso) {
+    const midPat = pats[Math.floor(B / 2)].w.length, zMid = (p.zMin + p.zMax) / 2;
+    const perCell = (midPat - 1) * (ISO_DM / zMid / dx) + 2 * R / dx;
+    if (M * perCell > CAP * 8) throw new Error(`Isotope-resolved deconvolution of ${Math.round((p.massMax - p.massMin) / 1000)} kDa at a ${p.massStep} Da bin over charges ${p.zMin}-${p.zMax} is far too large to compute. Press "Fit range to sequence", or narrow the mass range by hand, and keep the charge range to the states this sample actually shows.`);
+  }
   const lo = new Int32Array(M).fill(-1), hi = new Int32Array(M), ci = new Float64Array(M);
   const colsum = new Float64Array(M), inR = new Uint8Array(M), act = new Uint8Array(M);
   let ymax = 0; for (let i = 0; i < N; i++) if (y[i] > ymax) ymax = y[i];
@@ -729,11 +737,11 @@ function createEngine(x, y, p) {
       }
       if (!(s > 0)) continue;
       lo[e] = a; hi[e] = b; ci[e] = cIdx; colsum[e] = s; act[e] = 1; work += b - a + 1;
+      if (iso && work > CAP) throw new Error('Isotope-resolved deconvolution of this range would be too slow. Press "Fit range to sequence", raise the mass bin, or narrow the charge range.');
     }
   }
   // cache kernel weights when affordable (Float32, <= ~160 MB)
   let W = null, off = null;
-  if (iso && work > 4e7) throw new Error('Isotope-resolved deconvolution of this range would be very slow. Narrow the mass range (Fit range to sequence), raise the mass bin, or narrow the charge range.');
   if (work <= 4e7) {
     W = new Float32Array(work); off = new Int32Array(M); let q = 0;
     for (let e = 0; e < M; e++) {
