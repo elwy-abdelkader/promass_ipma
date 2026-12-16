@@ -425,7 +425,7 @@ tbody tr{cursor:pointer}
 </footer>
 
 <script>
-const APP_VERSION = 'v1.18.3', APP_DATE = '2026-12-15', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
+const APP_VERSION = 'v1.18.4', APP_DATE = '2026-12-15', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
 document.getElementById('appVer').textContent = `Version ${APP_VERSION} (${APP_DATE})`;
 </script>
 <script id="coreScript">
@@ -701,6 +701,13 @@ function createEngine(x, y, p) {
   // An impossible job has to be refused before the kernel is built, not after: building it is the
   // expensive part, and a check that comes later leaves the page apparently stuck on "Preparing".
   const CAP = 4e7;
+  if (iso) {
+    // Resolved mode models separate isotope peaks. Where the measured peaks are wider than the
+    // isotope spacing there are no separate peaks to model, whatever the mass range, so say that
+    // rather than letting the user chase the settings.
+    const sp0 = ISO_DM / p.zMin;                       // widest spacing, at the lowest charge
+    if (p.fwhm > 0.8 * sp0) throw new Error(`Isotope-resolved mode needs a spectrum whose isotope peaks are separated, and this one's are not: the peak width is ${p.fwhm} m/z against an isotope spacing of ${sp0.toFixed(3)} m/z at charge ${p.zMin} and ${(ISO_DM / p.zMax).toFixed(3)} m/z at charge ${p.zMax}. Use Average mass for this data. (If the peak width is simply stale, press "Estimate from data" first.)`);
+  }
   if (iso) {
     const midPat = pats[Math.floor(B / 2)].w.length, zMid = (p.zMin + p.zMax) / 2;
     const perCell = (midPat - 1) * (ISO_DM / zMid / dx) + 2 * R / dx;

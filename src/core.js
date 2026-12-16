@@ -152,6 +152,13 @@ function createEngine(x, y, p) {
   // expensive part, and a check that comes later leaves the page apparently stuck on "Preparing".
   const CAP = 4e7;
   if (iso) {
+    // Resolved mode models separate isotope peaks. Where the measured peaks are wider than the
+    // isotope spacing there are no separate peaks to model, whatever the mass range, so say that
+    // rather than letting the user chase the settings.
+    const sp0 = ISO_DM / p.zMin;                       // widest spacing, at the lowest charge
+    if (p.fwhm > 0.8 * sp0) throw new Error(`Isotope-resolved mode needs a spectrum whose isotope peaks are separated, and this one's are not: the peak width is ${p.fwhm} m/z against an isotope spacing of ${sp0.toFixed(3)} m/z at charge ${p.zMin} and ${(ISO_DM / p.zMax).toFixed(3)} m/z at charge ${p.zMax}. Use Average mass for this data. (If the peak width is simply stale, press "Estimate from data" first.)`);
+  }
+  if (iso) {
     const midPat = pats[Math.floor(B / 2)].w.length, zMid = (p.zMin + p.zMax) / 2;
     const perCell = (midPat - 1) * (ISO_DM / zMid / dx) + 2 * R / dx;
     if (M * perCell > CAP * 8) throw new Error(`Isotope-resolved deconvolution of ${Math.round((p.massMax - p.massMin) / 1000)} kDa at a ${p.massStep} Da bin over charges ${p.zMin}-${p.zMax} is far too large to compute. Press "Fit range to sequence", or narrow the mass range by hand, and keep the charge range to the states this sample actually shows.`);
