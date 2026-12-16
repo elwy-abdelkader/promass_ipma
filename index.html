@@ -425,7 +425,7 @@ tbody tr{cursor:pointer}
 </footer>
 
 <script>
-const APP_VERSION = 'v1.18.0', APP_DATE = '2026-12-15', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
+const APP_VERSION = 'v1.18.1', APP_DATE = '2026-12-15', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
 document.getElementById('appVer').textContent = `Version ${APP_VERSION} (${APP_DATE})`;
 </script>
 <script id="coreScript">
@@ -3229,16 +3229,28 @@ function checkRange() {
     : `expected species span ${Math.round(r.lo).toLocaleString()}–${Math.round(r.hi).toLocaleString()} Da, all inside this range`;
 }
 $('massY').addEventListener('change', () => drawMass(true));
+let isoPrev = null;   // the average-mass settings, so switching back restores them
 $('isoRes').addEventListener('change', () => {
-  const on = $('isoRes').value === 'iso';
+  const on = $('isoRes').value === 'iso', F = ['iters', 'mStep', 'pWin'];
   $('pkMassH').textContent = on ? 'Monoisotopic mass (Da)' : 'Average mass (Da)';
-  // a resolved grid converges slowly: mass bins one dalton apart differ by a single isotope and look
-  // alike, so too few iterations leave one species ringing across its neighbours
-  if (on && +$('iters').value < 400) { $('iters').value = 500; setStatus('Isotope-resolved mode: iterations raised to 500, which is what it takes to separate masses a dalton apart.'); }
-  if (on && +$('mStep').value > 0.5) $('mStep').value = 0.25;
-  // the merge window suits an average-mass peak several daltons wide; a resolved peak is a fraction
-  // of a dalton, and a 10 Da window would swallow every species within 10 Da of a stronger one
-  if (on && +$('pWin').value > 2) { $('pWin').value = 1; setStatus('Isotope-resolved mode: iterations raised to 500, mass bin 0.25 Da and peak window 1 Da, which is what it takes to separate masses a dalton apart.'); }
+  if (on) {
+    // A resolved grid needs different settings: mass bins one dalton apart differ by a single
+    // isotope and look alike, so it converges slowly; and the 10 Da peak window, which suits an
+    // average-mass peak several daltons wide, would swallow every species within 10 Da of a
+    // stronger one. The previous values are kept so that going back undoes all of this.
+    if (!isoPrev) isoPrev = Object.fromEntries(F.map(k => [k, $(k).value]));
+    const ch = [];
+    if (+$('iters').value < 400) { $('iters').value = 500; ch.push('iterations 500'); }
+    if (+$('mStep').value > 0.5) { $('mStep').value = 0.25; ch.push('mass bin 0.25 Da'); }
+    if (+$('pWin').value > 2) { $('pWin').value = 1; ch.push('peak window 1 Da'); }
+    const wide = +$('mMax').value - +$('mMin').value;
+    if (wide > 30000) setStatus(`Isotope-resolved mode over ${Math.round(wide / 1000)} kDa of mass range${ch.length ? ' (' + ch.join(', ') + ')' : ''}. Isotopes are rarely resolved above about 30 kDa, and a wide range at a fine mass bin fits noise: narrow the range, or press Fit range to sequence, before running.`, true);
+    else if (ch.length) setStatus('Isotope-resolved mode: ' + ch.join(', ') + '. Switching back to average mass restores your previous values.');
+  } else if (isoPrev) {
+    for (const k of F) $(k).value = isoPrev[k];
+    isoPrev = null;
+    setStatus('Average mass: iterations, mass bin and peak window restored to what they were.');
+  }
 });
 $('fitRange').addEventListener('click', () => {
   const r = speciesRange(); if (!r) { setStatus('Enter a sequence first.', true); return; }
