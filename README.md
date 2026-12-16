@@ -37,6 +37,10 @@ Assignments from intact mass are hypotheses: isobaric alternatives cannot be dis
 
 Where the charge states show baseline-separated isotope peaks, the mass scale can be switched from average mass to **isotope-resolved (monoisotopic)**: each charge state is modelled as its whole isotope envelope on a grid of monoisotopic mass, so species a few daltons apart separate instead of merging into one broad peak, and assignment runs against monoisotopic masses at the ppm tolerance. Switching the mode raises the iterations, narrows the mass bin and shrinks the peak window, because a resolved grid converges slowly and an average-mass peak window would swallow neighbouring species.
 
+## Offline use, and no third-party requests
+
+The page loads its fonts and its structure drawer from this repository, not from a CDN, so opening it makes no request to any third party. `promass_ipma_offline.html` is a single self-contained file with every asset inlined: download it once and it runs with no network at all — useful next to an instrument that is off the network, and as something to archive alongside a paper. Both builds are produced by `src/build.py`; the offline one was verified with all network access blocked.
+
 ## Custom ncAAs
 
 An ncAA that is not in the list is defined by name plus the free amino acid as a SMILES, a formula or a bare mass. From a SMILES the page derives the residue formula, the monoisotopic mass, the isotope envelope, the structure drawing and the side-chain degradation products; from a formula, everything but the structure and the degradations; from a mass, an average mass and a statement that nothing else is available. Nothing is looked up online, and custom definitions travel inside a construct-library export.

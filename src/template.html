@@ -5,8 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Intact Protein Mass Analyser</title>
 <meta name="claude:search" content="A browser tool that calculates expected protein masses from sequence (including non-canonical amino acids) and deconvolves electrospray mass spectra of intact proteins to neutral average mass, annotating peaks automatically. Open a Thermo .raw, mzML or mzXML file and pick scans on its chromatogram, or paste a text spectrum, set mass and charge ranges, and run a charge-smoothed Richardson-Lucy deconvolution with zoomable spectrum, mass and charge-map plots. Peaks are listed with apex and intensity-weighted average masses, and results export as CSV, SVG, PNG or JSON. Similar to UniDec or MaxEnt deconvolution.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<!-- Fonts and the structure drawer are served from this site, not a CDN: the page makes no
+     third-party request at all, and the offline build inlines them so it needs no network. -->
+<style>/*FONTS*/</style>
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#ffffff,#07130d);--ink:light-dark(#0b0b10,#e8f3ec);--mut:light-dark(#5b6168,#93a69b);--line:light-dark(#dfe3e6,#1f3329);--acc:light-dark(#00a862,#2fd18a);--accink:light-dark(#ffffff,#04120b);--mist:light-dark(#eafaf2,#0d2419);--warn:light-dark(#b45309,#f0a54a);--card:light-dark(#f6f8f9,#0b1c14);--bad:light-dark(#b02a37,#f2777f)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -18,7 +19,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .scroll{overflow-x:auto}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
-<script src="https://cdn.jsdelivr.net/npm/smiles-drawer@1.0.10/dist/smiles-drawer.min.js" defer></script>
+<script src="assets/smiles-drawer.min.js" defer></script><!--SMILESDRAWER-->
 <script>try{const t=localStorage.getItem('ipma-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>
 </head>
 <body>
@@ -438,12 +439,12 @@ tbody tr{cursor:pointer}
 </div>
 </main>
 <footer class="site">
-  <div><b>ProMass + IPMA</b> · <span id="appVer"></span> · <a href="docs/guide.html">User guide</a> · Developed by <b>Elwy Abdelkader</b>, Research School of Chemistry, Australian National University.</div>
+  <div><b>ProMass + IPMA</b> · <span id="appVer"></span> · <a href="docs/guide.html">User guide</a> · <a href="promass_ipma_offline.html" download>Offline copy</a> · Developed by <b>Elwy Abdelkader</b>, Research School of Chemistry, Australian National University.</div>
   <div>Sequence masses and ncAA data from <a href="https://github.com/elwy-abdelkader/ProMass2" target="_blank" rel="noopener">ProMass2</a>. Thermo .raw decoding is a JavaScript port of <a href="https://github.com/Sigilweaver/OpenTFRaw" target="_blank" rel="noopener">OpenTFRaw</a> (Apache-2.0); mzML/mzXML reading includes an implementation of the <a href="https://github.com/ms-numpress/ms-numpress" target="_blank" rel="noopener">MS-Numpress</a> decoders. Source and licence: <a href="https://github.com/elwy-abdelkader/promass_ipma" target="_blank" rel="noopener">github.com/elwy-abdelkader/promass_ipma</a>. Runs entirely in your browser; no data are uploaded.</div>
 </footer>
 
 <script>
-const APP_VERSION = 'v1.19.1', APP_DATE = '2026-12-15', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
+const APP_VERSION = 'v1.20.0', APP_DATE = '2026-12-15', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
 document.getElementById('appVer').textContent = `Version ${APP_VERSION} (${APP_DATE})`;
 </script>
 <script id="coreScript">
