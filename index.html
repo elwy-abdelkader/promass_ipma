@@ -96,7 +96,7 @@ label.chk input{width:18px;height:18px;accent-color:var(--acc)}
     <div class="row" id="libRow">
       <label>Construct library<select id="cLib"><option value="">— saved constructs —</option></select></label>
       <label>Name<input type="text" id="cLibName" placeholder="e.g. sfGFP-150TAG AzF"></label>
-      <label>&nbsp;<span class="tools" style="padding:0"><button class="btn" id="cLibSave" type="button">Save</button><button class="btn" id="cLibDel" type="button">Delete</button><button class="btn" id="cLibExp" type="button">Export</button><button class="btn" id="cLibImp" type="button">Import</button><input type="file" id="cLibFile" accept=".json,application/json" hidden></span></label>
+      <label>&nbsp;<span class="tools" style="padding:0"><button class="btn" id="cLibSave" type="button">Save</button><button class="btn" id="cLibDel" type="button">Delete</button><button class="btn" id="cLibExp" type="button">Export</button><button class="btn" id="cLibImp" type="button">Import</button><input type="file" id="cLibFile" accept=".json,application/json" hidden><button class="btn" id="allExp" type="button">Export all</button><button class="btn" id="allImp" type="button">Import all</button><input type="file" id="allFile" accept=".json,application/json" hidden></span></label>
     </div>
     <p class="hint" id="cLibInfo">Saved in this browser only: the sequence, the ncAA at each site, the chromophore, and every expected-species setting below. Export writes them to a file you can keep with the project or send to someone else.</p>
     <div id="tagBox" hidden><div id="tagTrack" class="track"></div><div id="tagList"></div></div>
@@ -449,7 +449,7 @@ tbody tr{cursor:pointer}
 </footer>
 
 <script>
-const APP_VERSION = 'v1.20.0', APP_DATE = '2026-12-15', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
+const APP_VERSION = 'v1.21.0', APP_DATE = '2026-12-15', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
 document.getElementById('appVer').textContent = `Version ${APP_VERSION} (${APP_DATE})`;
 </script>
 <script id="coreScript">
@@ -3343,17 +3343,32 @@ for (const id of ['mMin', 'mMax']) $(id).addEventListener('change', checkRange);
 // those for each run is the commonest route to a wrong answer: the wrong ncAA picked from the list,
 // or termination at the ncAA codon left switched off.
 const CLIB_KEY = 'promass_ipma_constructs_v1';
-const CLIB_FIELDS = ['seqMet', 'seqSS', 'seqProt', 'seqTrunc', 'seqTerm', 'chromType', 'chromPos', 'chromExtra', 'chromCustom', 'chromFrag', 'ncaaCustom'];
+const CLIB_FIELDS = ['seqMet', 'seqSS', 'seqProt', 'seqTrunc', 'seqTerm', 'chromType', 'chromPos', 'chromExtra', 'chromCustom', 'chromFrag'];
+// ncaaCustom is saved with a construct but never restored over the top of what you have: a
+// definition you corrected must not be silently replaced by the stale copy inside an old construct.
+const cnMap = txt => Object.fromEntries(String(txt || '').split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#'))
+  .map(l => { const i = l.search(/[,;\t]/); return i < 0 ? [l, ''] : [l.slice(0, i).trim(), l.slice(i + 1).trim()]; }));
+function cnMerge(incoming) {
+  const mine = cnMap($('ncaaCustom').value), theirs = cnMap(incoming), added = [], clash = [];
+  for (const [n, v] of Object.entries(theirs)) {
+    if (!(n in mine)) { mine[n] = v; added.push(n); }
+    else if (mine[n] !== v) clash.push(n);
+  }
+  $('ncaaCustom').value = Object.entries(mine).map(([n, v]) => `${n}, ${v}`).join('\n');
+  if (typeof cnRender === 'function') cnRender();
+  return { added, clash };
+}
 const clibLoad = () => { try { return JSON.parse(localStorage.getItem(CLIB_KEY)) || {}; } catch { return {}; } };
 const clibSave = o => { try { localStorage.setItem(CLIB_KEY, JSON.stringify(o)); return true; } catch { setStatus('This browser would not store the library (private mode or no space). Use Export instead.', true); return false; } };
 function clibCapture() {
-  const c = { seq: $('seq').value, saved: new Date().toISOString(), app: APP_VERSION, fields: {}, ncaa: [], mis: [] };
+  const c = { seq: $('seq').value, saved: new Date().toISOString(), app: APP_VERSION, fields: {}, ncaa: [], mis: [], ncaaCustom: $('ncaaCustom').value };
   for (const id of CLIB_FIELDS) { const e = $(id); if (!e) continue; c.fields[id] = e.type === 'checkbox' ? e.checked : e.value; }
   $('ncaaSites').querySelectorAll('select').forEach(s2 => c.ncaa.push(s2.value));
   $('misAA').querySelectorAll('input').forEach(i => { if (i.checked) c.mis.push(i.dataset.aa); });
   return c;
 }
 function clibApply(c) {
+  const cn = cnMerge(c.ncaaCustom !== undefined ? c.ncaaCustom : (c.fields && c.fields.ncaaCustom) || '');
   $('seq').value = c.seq || '';
   updateSeq();                                   // rebuild the site selects for this sequence
   for (const id of CLIB_FIELDS) { const e = $(id), v = c.fields ? c.fields[id] : undefined; if (!e || v === undefined) continue; if (e.type === 'checkbox') e.checked = !!v; else e.value = v; e.dispatchEvent(new Event('change', { bubbles: true })); }
@@ -3369,7 +3384,8 @@ function clibApply(c) {
   if (sel.length !== (c.ncaa || []).length)
     setStatus(`This construct was saved with ${(c.ncaa || []).length} ncAA site${(c.ncaa || []).length === 1 ? '' : 's'} and the sequence now has ${sel.length}. Check each site.`, true);
   else if (missing.length) setStatus(`Not in this version's ncAA list, so left unset: ${missing.join(', ')}.`, true);
-  else setStatus('Construct loaded.');
+  else if (cn.clash.length) setStatus(`Construct loaded. It defines ${cn.clash.join(', ')} differently from the custom ncAA you already have; yours was kept, so check which definition this construct's masses should use.`, true);
+  else setStatus('Construct loaded.' + (cn.added.length ? ` Custom ncAA added: ${cn.added.join(', ')}.` : ''));
 }
 function clibRefresh(pick) {
   const lib = clibLoad(), names = Object.keys(lib).sort((a, b) => a.localeCompare(b));
@@ -3397,6 +3413,47 @@ $('cLibExp').addEventListener('click', () => {
   if (!n) { setStatus('Nothing saved to export yet.', true); return; }
   const t = JSON.stringify({ format: 'promass_ipma construct library v1', exported: new Date().toISOString(), app: APP_VERSION, constructs: lib }, null, 2);
   save(`promass_ipma_constructs_${stamp()}.json`, t, t); setStatus(`Exported ${n} construct${n === 1 ? '' : 's'}.`);
+});
+// Export/Import move the constructs alone; Export all / Import all move everything this browser
+// holds, which is the file to keep in a project folder or hand to someone else.
+function clibImportInto(lib, got) {
+  let added = 0, renamed = 0;
+  for (const [n, c] of Object.entries(got || {})) {
+    if (!c || typeof c.seq !== 'string') continue;
+    let name = n;
+    if (lib[name] && JSON.stringify(lib[name]) !== JSON.stringify(c)) { let i = 2; while (lib[`${n} (${i})`]) i++; name = `${n} (${i})`; renamed++; }
+    lib[name] = c; added++;
+  }
+  return { added, renamed };
+}
+$('allExp').addEventListener('click', () => {
+  const o = { format: 'promass_ipma library v1', exported: new Date().toISOString(), app: APP_VERSION,
+    constructs: clibLoad(), adducts: libLoad(), custom_ncaa: $('ncaaCustom').value };
+  const n = Object.keys(o.constructs).length, a = o.adducts && o.adducts.steps ? o.adducts.steps.length : 0, c = cnLines().length;
+  if (!n && !a && !c) { setStatus('There is nothing saved to export yet.', true); return; }
+  const t = JSON.stringify(o, null, 2); save(`promass_ipma_library_${stamp()}.json`, t, t);
+  setStatus(`Exported ${n} construct${n === 1 ? '' : 's'}, ${c} custom ncAA${c === 1 ? '' : 's'} and ${a} adduct step${a === 1 ? '' : 's'}.`);
+});
+$('allImp').addEventListener('click', () => $('allFile').click());
+$('allFile').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return; e.target.value = '';
+  try {
+    const o = JSON.parse(await f.text());
+    if (!o || (!o.constructs && !o.adducts && o.custom_ncaa === undefined)) { setStatus('That file is not a ProMass IPMA library export.', true); return; }
+    const done = [];
+    if (o.constructs) { const lib = clibLoad(), r = clibImportInto(lib, o.constructs); if (r.added && clibSave(lib)) { clibRefresh(); done.push(`${r.added} construct${r.added === 1 ? '' : 's'}${r.renamed ? `, ${r.renamed} renamed` : ''}`); } }
+    if (o.custom_ncaa) { const r = cnMerge(o.custom_ncaa); if (r.added.length) done.push(`${r.added.length} custom ncAA${r.added.length === 1 ? '' : 's'}`); if (r.clash.length) done.push(`${r.clash.length} kept as yours (the file defines ${r.clash.join(', ')} differently)`); }
+    if (o.adducts && Array.isArray(o.adducts.steps)) {
+      const cur = libLoad();
+      if (cur && cur.steps.length) {
+        for (const t of o.adducts.steps) { const m = cur.steps.find(u => Math.abs(u.d - t.d) <= 1); if (m) { m.runs = Math.max(m.runs, t.runs); m.name = m.name || t.name; m.files = [...new Set([...(m.files || []), ...(t.files || [])])].slice(0, 50); } else cur.steps.push(t); }
+        cur.runs = Math.max(cur.runs, o.adducts.runs || 0); libSave(cur);
+      } else libSave(o.adducts);
+      renderLib(); reassign(); done.push(`${o.adducts.steps.length} adduct step${o.adducts.steps.length === 1 ? '' : 's'}`);
+    }
+    updateSeq();
+    setStatus(done.length ? 'Imported ' + done.join(', ') + '.' : 'Nothing in that file was new.', !!done.find(d => /kept as yours/.test(d)));
+  } catch { setStatus('That file could not be read as JSON.', true); }
 });
 $('cLibImp').addEventListener('click', () => $('cLibFile').click());
 $('cLibFile').addEventListener('change', async e => {

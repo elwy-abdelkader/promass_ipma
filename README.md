@@ -47,7 +47,7 @@ An ncAA that is not in the list is defined by name plus the free amino acid as a
 
 ## Construct library
 
-Save the sequence, the ncAA at each site, the chromophore and every expected-species setting under a name, and load it back for the next run of the same protein. Stored in the browser; **Export** and **Import** move the library between machines or share it with a collaborator, and an import never overwrites a construct already saved under the same name.
+Save the sequence, the ncAA at each site, the chromophore and every expected-species setting under a name, and load it back for the next run of the same protein. Stored in the browser; **Export** and **Import** move the library between machines or share it with a collaborator, and an import never overwrites a construct already saved under the same name. **Export all** and **Import all** move everything the browser holds — constructs, custom ncAA definitions and learned adduct ladders — in a single file. A construct stores a copy of the custom ncAAs it was saved with, but loading one merges rather than overwrites: a definition you corrected is kept, and the disagreement is reported.
 
 **Reset settings** in section 3 puts every deconvolution setting back to its default; settings are otherwise remembered between visits.
 
