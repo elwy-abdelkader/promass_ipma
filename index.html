@@ -92,7 +92,8 @@ label.chk input{width:18px;height:18px;accent-color:var(--acc)}
 <aside>
   <details class="box" open><summary>0 · Protein sequence</summary><div>
     <label><span>Sequence (one-letter code; mark each ncAA site with <b>X</b>)</span><textarea id="seq" spellcheck="false" placeholder="MGSSHHHHHHSSGENLYFQGS…"></textarea></label>
-    <div id="seqRuler" hidden><div class="srHead"><span id="srInfo">Numbered sequence</span><label class="chk" style="margin:0"><input type="checkbox" id="srOn" checked> Show</label></div><pre id="srBody" aria-label="Numbered sequence"></pre></div>
+    <div id="seqRuler" hidden><div class="srHead"><span id="srInfo">Numbered sequence</span><span><button class="btn" id="srWide" type="button">Expand</button><label class="chk" style="margin:0 0 0 8px"><input type="checkbox" id="srOn" checked> Show</label></span></div><pre id="srBody" aria-label="Numbered sequence"></pre></div>
+    <dialog id="srDlg"><div class="srHead"><span id="srDlgInfo"></span><button class="btn" id="srClose" type="button">Close</button></div><pre id="srDlgBody" aria-label="Numbered sequence"></pre></dialog>
     <p class="note" id="seqInfo">Optional. With a sequence, expected species are generated and peaks are annotated automatically.</p>
     <div class="row" id="libRow">
       <label>Construct library<select id="cLib"><option value="">— saved constructs —</option></select></label>
@@ -270,13 +271,23 @@ th.l{text-align:left}
 #cnList .cn button{flex:0 0 auto}
 #seqRuler{margin:8px 0 2px}
 .srHead{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:12px;color:var(--mut);margin-bottom:3px}
+.srHead>span:last-child{display:flex;align-items:center;white-space:nowrap}
 #srBody{margin:0;padding:8px 10px;background:var(--card);border:1px solid var(--line);border-radius:7px;overflow-x:auto;font:12.5px/1.75 ui-monospace,SFMono-Regular,Menlo,monospace}
 #srBody .r{white-space:pre}
 #srBody .n{color:var(--mut);user-select:none}
 #srBody i{font-style:normal;border-radius:2px}
-#srBody i.x{background:var(--bad);color:#fff;font-weight:600}
-#srBody i.tag{background:color-mix(in srgb,var(--acc) 32%,transparent)}
-#srBody i.cut{border-left:2px solid var(--warn);margin-left:-2px}
+#srBody i.x,#srDlgBody i.x{background:var(--acc);color:var(--accink);font-weight:600;border-radius:2px}
+#srBody i.tag,#srDlgBody i.tag{background:color-mix(in srgb,var(--acc) 22%,transparent)}
+#srBody i.tag.s,#srDlgBody i.tag.s{border-radius:3px 0 0 3px}
+#srBody i.tag.e,#srDlgBody i.tag.e{border-radius:0 3px 3px 0}
+#srBody i.tag.s.e,#srDlgBody i.tag.s.e{border-radius:3px}
+#srBody i.cut,#srDlgBody i.cut{border-left:2px solid var(--warn);margin-left:-2px}
+#srBody i.cur,#srDlgBody i.cur{outline:2px solid var(--ink);outline-offset:-1px;border-radius:2px}
+#srBody .h,#srDlgBody .h{color:var(--mut);user-select:none}
+#srDlg{max-width:min(96vw,1200px);width:max-content;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);padding:14px}
+#srDlg::backdrop{background:#0008}
+#srDlgBody{margin:0;padding:8px 10px;background:var(--card);border:1px solid var(--line);border-radius:7px;overflow-x:auto;font:13px/1.8 ui-monospace,SFMono-Regular,Menlo,monospace}
+#srDlgBody .r{white-space:pre}#srDlgBody .n{color:var(--mut);user-select:none}#srDlgBody i{font-style:normal}
 .track{position:relative;height:30px;margin:10px 0 6px;background:var(--card);border:1px solid var(--line);border-radius:5px;overflow:hidden}
 .track i{position:absolute;top:0;bottom:0;display:block;padding:0;margin:0;border:0;border-radius:0;box-sizing:border-box;font-style:normal}
 .track i.tag{background:color-mix(in srgb,var(--acc) 30%,transparent);border-left:1px solid var(--acc);border-right:1px solid var(--acc);box-sizing:content-box}
@@ -459,7 +470,7 @@ tbody tr{cursor:pointer}
 </footer>
 
 <script>
-const APP_VERSION = 'v1.22.0', APP_DATE = '2026-12-15', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
+const APP_VERSION = 'v1.23.0', APP_DATE = '2026-12-15', APP_CREDIT = 'Elwy Abdelkader, Research School of Chemistry, Australian National University';
 document.getElementById('appVer').textContent = `Version ${APP_VERSION} (${APP_DATE})`;
 </script>
 <script id="coreScript">
@@ -3260,42 +3271,70 @@ function ncaaOptions(list, q, cur) {
 }
 // A numbered view of the sequence: the ncAA position is the one thing here that cannot be checked
 // by eye in a hundred-character string, and an off-by-one in it is silent.
-function renderRuler(seq) {
-  const box = $('seqRuler'), body = $('srBody');
-  if (!seq) { box.hidden = true; body.innerHTML = ''; return; }
-  box.hidden = false;
-  const L = seq.length, sites = [];
-  for (let i = 0; i < L; i++) if (seq[i] === 'X') sites.push(i + 1);
-  $('srInfo').textContent = `${L} residues · ncAA site${sites.length === 1 ? '' : 's'} at ${sites.join(', ') || 'none'}`;
-  if (!$('srOn').checked) { body.innerHTML = ''; return; }
-  const gut = String(L).length;
-  // residues per row from the measured character width, in blocks of ten
+function srRows(seq, body, per0) {
+  const L = seq.length, gut = String(L).length;
   const probe = document.createElement('span');
   probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre';
   probe.textContent = 'M'.repeat(100); body.appendChild(probe);
   const cw = probe.getBoundingClientRect().width / 100 || 8; probe.remove();
-  // the box can be measured as zero while its panel is still laying out, which would wedge the row
-  // length at the minimum; measure again on the next frame rather than settling for that
-  const w = body.clientWidth;
-  if (w < 60) { if (!renderRuler.retry) { renderRuler.retry = 1; requestAnimationFrame(() => { renderRuler.retry = 0; renderRuler(seq); }); } return; }
-  const avail = Math.max(110, w - 22 - (gut * 2 + 4) * cw);
-  const per = Math.max(10, Math.floor(avail / cw / 11) * 10);   // 11 = ten residues plus a space
+  let per = per0;
+  if (!per) {
+    const w = body.clientWidth;
+    if (w < 60) return null;                       // not laid out yet; the caller retries
+    per = Math.max(10, Math.min(60, Math.floor(Math.max(110, w - 22 - (gut * 2 + 4) * cw) / cw / 11) * 10));
+  }
   const ti = seqState.tags || { tags: [], sites: [] };
   const inTag = new Uint8Array(L + 2), isCut = new Uint8Array(L + 2);
   for (const t of ti.tags) if (t.k === 'affinity') for (let i = t.start; i <= t.end && i <= L; i++) inTag[i] = 1;
   for (const c of ti.sites) if (c.cut + 1 <= L) isCut[c.cut + 1] = 1;
-  const rows = [];
+  const pad = ' '.repeat(gut), rows = [];
+  // a column header only once the rows are long enough for counting along them to be a chore
+  if (per >= 30) {
+    let h = '';
+    for (let c = 10; c <= per; c += 10) h += String(c).padStart(c === 10 ? 10 : 11, ' ');
+    rows.push(`<div class="r h">${pad}  ${h}</div>`);
+  }
   for (let a = 1; a <= L; a += per) {
     const b = Math.min(L, a + per - 1); let out = '';
     for (let i = a; i <= b; i++) {
-      const ch = seq[i - 1], cls = ((ch === 'X' ? 'x ' : '') + (inTag[i] ? 'tag ' : '') + (isCut[i] ? 'cut' : '')).trim();
-      out += cls ? `<i class="${cls}" data-i="${i}">${ch}</i>` : `<i data-i="${i}">${ch}</i>`;
+      const ch = seq[i - 1], cl = [];
+      if (ch === 'X') cl.push('x');
+      // contiguous tag residues form one band, not a row of separate chips
+      if (inTag[i]) { cl.push('tag'); if (!inTag[i - 1] || i === a) cl.push('s'); if (!inTag[i + 1] || i === b) cl.push('e'); }
+      if (isCut[i]) cl.push('cut');
+      if (i === srCur) cl.push('cur');
+      out += `<i class="${cl.join(' ')}" data-i="${i}">${ch}</i>`;
       if (i % 10 === 0 && i < b) out += ' ';
     }
     rows.push(`<div class="r"><span class="n">${String(a).padStart(gut, ' ')}</span>  ${out}  <span class="n">${b}</span></div>`);
   }
   body.innerHTML = rows.join('');
+  return per;
 }
+let srCur = 0;
+function renderRuler(seq) {
+  const box = $('seqRuler'), body = $('srBody');
+  if (!seq) { box.hidden = true; body.innerHTML = ''; if ($('srDlg').open) $('srDlg').close(); return; }
+  box.hidden = false;
+  const sites = []; for (let i = 0; i < seq.length; i++) if (seq[i] === 'X') sites.push(i + 1);
+  const info = `${seq.length} residues · ncAA site${sites.length === 1 ? '' : 's'} at ${sites.join(', ') || 'none'}`;
+  $('srInfo').textContent = info; $('srDlgInfo').textContent = info;
+  if (!$('srOn').checked) { body.innerHTML = ''; return; }
+  if (srRows(seq, body, 0) === null && !renderRuler.retry) { renderRuler.retry = 1; requestAnimationFrame(() => { renderRuler.retry = 0; renderRuler(seq); }); return; }
+  if ($('srDlg').open) srRows(seq, $('srDlgBody'), srWidePer());
+}
+// the sequence box is in a narrow column, so a long protein is easier to read full width
+const srWidePer = () => innerWidth > 980 ? 60 : innerWidth > 720 ? 40 : 20;
+$('srWide').addEventListener('click', () => { $('srDlg').showModal(); srRows(cleanSeq($('seq').value), $('srDlgBody'), srWidePer()); });
+$('srClose').addEventListener('click', () => $('srDlg').close());
+// the residue under the text cursor, so editing a sequence shows where you are
+function srCaret() {
+  const e = $('seq'), raw = e.value, at = e.selectionStart || 0;
+  let n = 0; for (let i = 0; i < at; i++) if (/[A-Za-z]/.test(raw[i])) n++;
+  const q = cleanSeq(raw), was = srCur; srCur = Math.min(n, q.length);
+  if (srCur !== was && q) { renderRuler(q); if (srCur) $('srInfo').textContent += ` · cursor at ${srCur} (${q[srCur - 1]})`; }
+}
+for (const ev of ['keyup', 'click', 'select']) $('seq').addEventListener(ev, srCaret);
 $('srOn').addEventListener('change', () => renderRuler(cleanSeq($('seq').value)));
 addEventListener('resize', () => { const q = cleanSeq($('seq').value); if (q) renderRuler(q); });
 // clicking a residue answers the question the ruler exists for

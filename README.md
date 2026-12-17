@@ -43,7 +43,7 @@ The page loads its fonts and its structure drawer from this repository, not from
 
 ## Numbered sequence
 
-The sequence box is followed by a numbered view, ten residues to a block, with ncAA sites marked, affinity tags shaded and cleavage points ruled; the header gives the length and the position of every ncAA site, and clicking a residue reports its number. Row length follows the available width.
+The sequence box is followed by a numbered view, ten residues to a block, with ncAA sites marked, affinity tags shaded and cleavage points ruled; the header gives the length and the position of every ncAA site, and clicking a residue reports its number. Row length follows the available width, and **Expand** opens the same view full width at sixty residues per row with a column ruler. The residue under the text cursor is outlined as the sequence is edited.
 
 ## Custom ncAAs
 
