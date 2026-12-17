@@ -4,8 +4,13 @@
 <title>ProMass IPMA — user guide</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="How to use ProMass IPMA: intact protein mass deconvolution and genetic code expansion analysis, step by step.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<style>
+@font-face{font-family:Inter;font-style:normal;font-weight:400;font-display:swap;src:url(../assets/fonts/inter-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:Inter;font-style:normal;font-weight:500;font-display:swap;src:url(../assets/fonts/inter-latin-500-normal.woff2) format('woff2')}
+@font-face{font-family:Inter;font-style:normal;font-weight:600;font-display:swap;src:url(../assets/fonts/inter-latin-600-normal.woff2) format('woff2')}
+@font-face{font-family:'Space Grotesk';font-style:normal;font-weight:500;font-display:swap;src:url(../assets/fonts/space-grotesk-latin-500-normal.woff2) format('woff2')}
+@font-face{font-family:'Space Grotesk';font-style:normal;font-weight:600;font-display:swap;src:url(../assets/fonts/space-grotesk-latin-600-normal.woff2) format('woff2')}
+</style>
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#ffffff,#07130d);--ink:light-dark(#0b0b10,#e8f3ec);--mut:light-dark(#5b6168,#93a69b);--line:light-dark(#dfe3e6,#1f3329);--acc:light-dark(#00a862,#2fd18a);--accink:light-dark(#ffffff,#04120b);--card:light-dark(#f6f8f9,#0b1c14);--warn:light-dark(#b26a00,#e8a33d);--bad:light-dark(#b02a37,#f2777f)}
 *{box-sizing:border-box;min-width:0}
@@ -135,24 +140,28 @@ footer{max-width:1100px;margin:0 auto;padding:0 22px 60px;color:var(--mut);font-
 <h2>2 · Entering the sequence and the ncAA</h2>
 <p>Paste the sequence of the construct you expect, including any tag. Mark each non-canonical position with <code>X</code>.</p>
 <p>Under the box the sequence is shown numbered, ten residues to a block, with the first and last position of each row in the margin. ncAA sites are marked in the accent colour, affinity tags shaded as a continuous band, and protease cleavage points ruled. The header states the length and the position of every ncAA site; clicking a residue reports its number and whether it falls inside a tag; and the residue under the text cursor is outlined as you edit, with its number in the header. This is the one thing in the panel that cannot be checked by eye in a hundred-character string, and an off-by-one there is silent — the masses simply come out wrong.</p>
+<figure><img src="img/15_ruler.png" alt="Numbered sequence with the ncAA site marked and the His tag shaded"><figcaption>The numbered view. The ncAA site is marked in the accent colour, the His tag shaded as a continuous band.</figcaption></figure>
 <p>The sequence box sits in a narrow column, so rows there hold twenty or thirty residues. <b>Expand</b> opens the same view full width at the conventional sixty residues per row with a column ruler above, which is what a protein of a few hundred residues needs.</p>
+<figure><img src="img/18_ruler_wide.png" alt="The expanded numbered sequence at sixty residues per row with a column ruler"><figcaption>Expanded: sixty residues to a row, with the column ruler above.</figcaption></figure>
 <div class="two">
 <figure><img src="img/03_ncaa_search.png" alt="The ncAA list with a search box, filtered by typing"><figcaption>Type to filter the ncAA list. Exact abbreviations rank first.</figcaption></figure>
 <figure><img src="img/05_tags.png" alt="Purification tag track showing a His6 tag and the ncAA site"><figcaption>Detected tags and sites are drawn on a position track.</figcaption></figure>
 </div>
 <div class="note warn"><b>Check what you actually selected.</b> Searching for an abbreviation can match several entries — <code>F3F</code> also appears inside <code>CF3F</code>, and the two differ by one CH₂, so picking the wrong one shifts every expected mass by 14 Da. Exact matches now sort to the top, but confirm the name shown in the dropdown before running.</div>
 <h3>An ncAA that is not in the list</h3>
-<p>Open <b>Custom ncAAs</b> under the site selectors and give one per line: a name, a comma, then the <b>free amino acid</b> as a SMILES, as a formula, or as a bare mass.</p>
+<p>Open <b>Custom ncAAs</b> under the site selectors. Give a name, choose how you are describing it — Detect, SMILES, Formula or Mass — and paste the value for the <b>free amino acid</b>, not the residue; the page subtracts the water. Each entry you add is listed with what it actually bought you, and can be removed.</p>
+<figure><img src="img/16_custom_ncaa.png" alt="Custom ncAA fields with one entry added, showing its residue formula and mass"><figcaption>Each entry states what it gives you, so a mass-only definition cannot be mistaken for a full one.</figcaption></figure>
 <table>
 <tr><th>What you give</th><th>What you get</th></tr>
 <tr><td>SMILES — <code>MyAzide, N[C@@H](Cc1ccc(N=[N+]=[N-])cc1)C(=O)O</code></td><td>everything a library entry gives: residue formula, monoisotopic mass, isotope envelope, the drawn structure, and the side-chain degradation products derived from the structure</td></tr>
 <tr><td>Formula — <code>MyAzide, C9H10N4O2</code></td><td>residue formula, monoisotopic mass and isotope envelope. No structure, so no degradation products can be inferred</td></tr>
 <tr><td>Mass — <code>MyAzide, 206.20</code></td><td>an average mass and nothing else; the page says so rather than leaving you to notice</td></tr>
 </table>
-<p>Prefix a value with <code>smiles:</code> or <code>formula:</code> if it could be read either way. Custom ncAAs are saved with the construct, so they travel in a library export and a collaborator who imports it gets your definitions with it. Nothing is looked up online: the formula is computed in the page from what you typed.</p>
+<p>Leave <b>Given as</b> on Detect unless a value could be read either way. "Edit as text" exposes the underlying list for pasting several at once. Custom ncAAs are saved with the construct, so they travel in a library export and a collaborator who imports it gets your definitions with it. Nothing is looked up online: the formula is computed in the page from what you typed.</p>
 <h3>Saving a construct</h3>
 <p>The construct library stores the sequence, the ncAA at each site, the chromophore and every expected-species setting under a name, so the next run of the same protein starts from the same definition. This removes the commonest route to a wrong answer: the wrong ncAA picked out of a list of seventy, or termination at the ncAA codon left switched off.</p>
 <p>Type a name and press <b>Save</b>; choose from the dropdown to load it back. <b>Export</b> writes the whole library to a JSON file to keep with the project or send to a colleague, and <b>Import</b> merges a file into what you already have — a name clash with different contents is imported under a new name rather than overwriting. Loading a construct whose site count no longer matches the sequence, or whose ncAA is not in this version's list, says so instead of silently leaving a site unset.</p>
+<figure><img src="img/17_construct_library.png" alt="The construct library row with a saved construct"><figcaption>Save, load, delete, and the two export routes.</figcaption></figure>
 <div class="note"><b>The library lives in this browser.</b> It is not synced, and clearing site data removes it. Export is the backup, and the only way to move constructs to another machine or share them.</div>
 <p><b>Export</b> and <b>Import</b> move the constructs alone. <b>Export all</b> and <b>Import all</b> move everything this browser holds — constructs, your custom ncAA definitions and the learned adduct ladders — in one file. That is the file to keep in a project folder or hand to a student; the other is for sending one protein's definition to a collaborator.</p>
 <div class="note"><b>A construct carries a copy of your custom ncAAs, and loading one never overwrites what you have.</b> If you correct a definition and then load a construct saved before the fix, the page keeps your corrected version and says which definition the construct disagrees about, so a stale snapshot announces itself instead of silently deciding the masses. Definitions the construct has and you do not are added.</div>
